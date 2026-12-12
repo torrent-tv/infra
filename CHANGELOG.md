@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.70
+
+### Patch Changes
+
+- Update dependencies: @changesets/cli 3.1.0 -> 3.2.0; 2 package(s) changed in the lock file.
+
 ## 0.0.69
 
 ### Patch Changes
