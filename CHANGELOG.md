@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.73
+
+### Patch Changes
+
+- Update the digest of nginx:alpine.
+
 ## 0.0.72
 
 ### Patch Changes
