@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.75
+
+### Patch Changes
+
+- Run server 0.66.99 in server-b.
+
 ## 0.0.74
 
 ### Patch Changes
