@@ -92,17 +92,25 @@ compose() {
   docker compose -f host/doco-cd/docker-compose.yml config --quiet
 }
 
+docker_hub_mirror() {
+  # CI pulls the image the compose file pins, by the same digest, from Google's Docker Hub mirror:
+  # Docker Hub answers 429 to the shared CI addresses (run 49904994997). The droplet still pulls the
+  # compose file's reference. `nginx:alpine@sha256:<d>` becomes `mirror.gcr.io/library/nginx@sha256:<d>`.
+  printf 'mirror.gcr.io/library/%s@%s\n' "$(printf '%s' "$1" | sed -E 's/:[^:@]*@.*$//')" "${1#*@}"
+}
+
 nginx() {
   # Checked by the nginx image that will run it.
   local image
   image=$(sed -nE '/^  nginx:/,/^  [^ ]/s/^    image: (.*)$/\1/p' docker-compose.yml)
+  image=$(docker_hub_mirror "$image")
   docker run --rm -v "$PWD/nginx:/etc/nginx/conf.d:ro" "$image" nginx -t
 }
 
 nginx_upgrade() {
   local image
   image=$(sed -nE '/^  nginx-upgrade:/,/^  [^ ]/s/^    image: (.*)$/\1/p' docker-compose.yml)
-  NGINX_UPGRADE_IMAGE="$image" bash scripts/check-nginx-live-upgrade.sh
+  NGINX_UPGRADE_IMAGE=$(docker_hub_mirror "$image") bash scripts/check-nginx-live-upgrade.sh
 }
 
 revision() {
