@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # This pinned image predates the current executable and exercises a real binary change.
-old_image='nginx:alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2'
+# The same digest from Google's Docker Hub mirror: Docker Hub answers 429 to the shared CI addresses.
+old_image='mirror.gcr.io/library/nginx@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2'
 new_image=${NGINX_UPGRADE_IMAGE:?set NGINX_UPGRADE_IMAGE to the pinned nginx-upgrade image}
 container="nginx-upgrade-check-${GITHUB_RUN_ID:-$$}"
 directory=$(mktemp -d)
