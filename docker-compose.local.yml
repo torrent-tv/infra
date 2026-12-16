@@ -5,11 +5,15 @@ services:
     build:
       context: ../server
     image: ghcr.io/torrent-tv/server:latest
+    environment:
+      SERVER_PUBLIC_HOST: ${TTV_PUBLIC_HOST:-localhost}
     # Docker Desktop has no journald; locally the logs stay with the container.
     logging:
       driver: ${TTV_LOG_DRIVER:-json-file}
   server-b:
     image: ghcr.io/torrent-tv/server:latest
+    environment:
+      SERVER_PUBLIC_HOST: ${TTV_PUBLIC_HOST:-localhost}
     logging:
       driver: ${TTV_LOG_DRIVER:-json-file}
   nginx:

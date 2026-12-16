@@ -454,6 +454,7 @@ proxy_next_upstream error timeout http_502 http_503 non_idempotent;
 | `PORT` | `8080` | `docker-compose.yml` |
 | `NODE_ENV` | `production` | Server `Dockerfile` |
 | `TMDB_READ_TOKEN`, `OPENSUBTITLES_API_KEY`, `JIMAKU_API_KEY`, `STASHDB_API_KEY`, `THEPORNDB_API_KEY` | unset (the provider is off) | GitHub secrets, delivered by the pipeline; see [Secrets](#secrets) |
+| `SERVER_PUBLIC_HOST` | `webauth.courses` (`localhost` with `docker-compose.local.yml`, overridable by `TTV_PUBLIC_HOST`) | `docker-compose.yml`; the host a proxy signs in its identity proof |
 | `TTV_LOG_DRIVER` | `journald` (`json-file` with `docker-compose.local.yml`) | the shell or `.env` at `docker compose up`; see [Logs](#logs) |
 
 ## Server cache and subtitle providers
