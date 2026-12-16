@@ -51,6 +51,8 @@ x-server-environment: &server-environment
   JIMAKU_API_KEY: ${JIMAKU_API_KEY:-}
   STASHDB_API_KEY: ${STASHDB_API_KEY:-}
   THEPORNDB_API_KEY: ${THEPORNDB_API_KEY:-}
+  # The host proxies sign in their identity proof (server routes/ws/proxy-tunnel).
+  SERVER_PUBLIC_HOST: webauth.courses
   SERVER_CACHE_DIR: /app/cache
   SERVER_CACHE_MIB: "1024"
   SERVER_CACHE_RESERVE_MIB: "256"

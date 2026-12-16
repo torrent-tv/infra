@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.76
+
+### Patch Changes
+
+- The server gets `SERVER_PUBLIC_HOST`, the host a proxy signs in its identity proof.
+
 ## 0.0.75
 
 ### Patch Changes
