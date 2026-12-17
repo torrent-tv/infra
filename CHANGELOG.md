@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.79
+
+### Patch Changes
+
+- CI no longer pulls from Docker Hub: commitlint runs from npm, the actionlint step is removed and the nginx checks pull the pinned digest from mirror.gcr.io.
+
 ## 0.0.78
 
 ### Patch Changes
