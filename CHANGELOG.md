@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.91
+
+### Patch Changes
+
+- The OpenSpec change for the deploy checks is archived.
+
 ## 0.0.90
 
 ### Patch Changes
