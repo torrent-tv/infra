@@ -1,6 +1,8 @@
 /**
  * @file The deploy checks of `scripts/verify-site.mjs` follow what the deployment applied
- * (torrent-tv/meta#521, openspec change `deploy-checks-follow-what-was-applied`: AC-1 to AC-8).
+ * (torrent-tv/meta#521, openspec change `deploy-checks-follow-what-was-applied`) and a missing proxy
+ * never fails the deployment (torrent-tv/meta#522, openspec change `missing-proxies-never-fail-deploy`:
+ * AC-1 to AC-5, AC-7, AC-8 and AC-9). A failed answer of `/api/proxy-clients/health` still fails.
  * Infra has no test runner of its own; these cases use `node:test` on the Node of `.node-version`.
  *
  * Each case starts a stub HTTP server on 127.0.0.1 (a port the system picks) that plays the site,
@@ -9,20 +11,22 @@
  * says so, and the case waits for the stub's own count of answers, never for a fixed time.
  * Where the case needs the watcher to see a gap longer than the nginx allowance, a preload
  * (`--import`) moves the watcher's `Date.now` forward on SIGUSR2, so no case waits for real seconds.
+ * Every `check` run holds the signalling WebSocket for 5 s (`HOLD_MS`), which the cases cannot shorten,
+ * so the cases that run `check` or `handover` run side by side.
  * Nothing leaves the loopback interface and no torrent is involved.
  *
- * The cases of AC-6, AC-7 and AC-8 read the workflow, the README and the script headers as text
+ * The cases of AC-8 and AC-9 read the workflow, the README and the script headers as text
  * (no YAML library, as `test/check-yq-install.test.js` does).
  */
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const INFRA = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,12 +44,12 @@ const flat = (text) => text.replace(/\s*\n\s*(\/\/\s*)?/g, " ");
 
 let caseNumber = 0;
 
-/** A scratch working directory with the files `check` reads: the pinned server version and the nginx revision. */
-function scratchDirectory() {
+/** A scratch working directory with the files `check` reads: the pinned server version and the nginx revision. `slots` names the server slots of `handover`. */
+function scratchDirectory({ slots = [] } = {}) {
   caseNumber += 1;
   const dir = path.join(root, `case-${caseNumber}`);
   mkdirSync(path.join(dir, "nginx"), { recursive: true });
-  writeFileSync(path.join(dir, "docker-compose.yml"), `image: ghcr.io/torrent-tv/server:1.2.3@sha256:${"a".repeat(64)}\n`);
+  writeFileSync(path.join(dir, "docker-compose.yml"), `image: ghcr.io/torrent-tv/server:1.2.3@sha256:${"a".repeat(64)}\n${slots.map((slot) => `SERVER_SLOT: "${slot}"\n`).join("")}`);
   writeFileSync(path.join(dir, "nginx/revision.common"), 'return 200 "7\\n";\n');
   return dir;
 }
@@ -53,10 +57,15 @@ function scratchDirectory() {
 /**
  * The site as the script sees it. `pool` is what `/api/proxy-clients/health` answers now; `setPool`
  * changes it. `poolAnswers(n)` resolves after n more answers of the pool endpoint. The answer
- * is `{ clients }` and, when the pool object has a `left` (any value), `left` as it is.
+ * is `{ clients }` and, when the pool object has a `left` (any value), `left` as it is; a pool object
+ * with a `body` answers that text as it is. `routes` replaces the answer of a path with
+ * `[status, content type, body]`, `refuseUpgrade` makes the signalling WebSocket fail to open, and
+ * `healthz` (a list of `/healthz` bodies) is answered one after the other, round and round.
  */
-async function startSite({ slot = "a" } = {}) {
+async function startSite({ slot = "a", routes = {}, refuseUpgrade = false, healthz = null } = {}) {
   let pool = { status: 200, ids: [PROXY] };
+  let healthzAnswers = 0;
+  let poolAsks = 0;
   const waiters = [];
   const sockets = new Set();
   const server = createServer((request, response) => {
@@ -65,21 +74,31 @@ async function startSite({ slot = "a" } = {}) {
       response.writeHead(status, { "content-type": type });
       response.end(body);
     };
-    if (url.pathname === "/healthz") return send(200, "application/json", JSON.stringify({ version: "0.0.0", instance: { slot, state: "serving" } }));
+    if (routes[url.pathname]) return send(...routes[url.pathname]);
+    if (url.pathname === "/healthz") {
+      if (healthz) return send(200, "application/json", JSON.stringify(healthz[healthzAnswers++ % healthz.length]));
+      return send(200, "application/json", JSON.stringify({ version: "0.0.0", instance: { slot, state: "serving" } }));
+    }
     if (url.pathname === "/api/proxy-clients/health") {
-      const { status, ids, left } = pool;
+      const { status, ids, left, body } = pool;
+      poolAsks += 1;
       for (const waiter of waiters) waiter.left -= 1;
       for (const waiter of waiters.filter((entry) => entry.left === 0)) waiter.resolve();
       waiters.splice(0, waiters.length, ...waiters.filter((entry) => entry.left > 0));
-      return send(status, "application/json", JSON.stringify({ clients: ids.map((id) => ({ id })), left }));
+      return send(status, "application/json", body ?? JSON.stringify({ clients: ids.map((id) => ({ id })), left }));
     }
     if (url.pathname === "/") return send(200, "text/html", '<div id="torrent"></div>');
     if (url.pathname === "/domain/webrtc-proxy.js") return send(200, "application/javascript", "export {};");
     if (url.pathname === "/env.js") return send(200, "application/javascript", 'window.env = { version: "1.2.3" };');
     if (url.pathname === "/_infra/revision") return send(200, "text/plain", "7\n");
+    if (url.pathname === "/health") return send(200, "application/json", "{}");
     return send(404, "text/plain", "not found");
   });
   server.on("upgrade", (request, socket) => {
+    if (refuseUpgrade) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
     const accept = createHash("sha1").update(`${request.headers["sec-websocket-key"]}${WEBSOCKET_GUID}`).digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     sockets.add(socket);
@@ -94,6 +113,7 @@ async function startSite({ slot = "a" } = {}) {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     setPool: (next) => { pool = next; },
+    poolAsks: () => poolAsks,
     poolAnswers: (count) => new Promise((resolve) => waiters.push({ left: count, resolve })),
     close: async () => {
       for (const socket of sockets) socket.destroy();
@@ -105,6 +125,15 @@ async function startSite({ slot = "a" } = {}) {
 
 const EMPTY = { status: 200, ids: [] };
 const BAD_GATEWAY = { status: 502, ids: [] };
+const NOT_JSON = { status: 200, ids: [], body: "not json" };
+const NO_CLIENTS = { status: 200, ids: [], body: "{}" };
+
+/** The answers of the pool that are failed answers, with the message of the one that has a status. */
+const FAILED_ANSWERS = [
+  ["a 502", BAD_GATEWAY, /proxy health answered 502/],
+  ["a 200 with a body that is not JSON", NOT_JSON, /./],
+  ["a 200 with a body without clients", NO_CLIENTS, /./],
+];
 
 /** A preload that moves the watcher's `Date.now` forward by SKIP_MS on SIGUSR2 and says so on stdout. */
 const FAKE_CLOCK = `data:text/javascript,${encodeURIComponent(
@@ -146,6 +175,8 @@ function start(dir, args, env, { clock = false } = {}) {
 }
 
 const lineStarting = (output, prefix) => output.split("\n").find((line) => line.startsWith(prefix));
+const lineIncluding = (output, text) => output.split("\n").find((line) => line.includes(text));
+const errorLines = (output) => output.split("\n").filter((line) => line.startsWith("::error::"));
 
 /**
  * Runs `watch` against a site whose proxy list is first whole and then `broken`, ends it with SIGTERM
@@ -184,171 +215,443 @@ async function watched({ broken, outcome = null, env = {}, slot = "a", skip = fa
 }
 
 const NOTHING_APPLIED = "doco-cd applied nothing, so this is not a failure";
+const MISSING_DOES_NOT_FAIL = "a missing proxy does not fail the deployment";
+/** What the README, the headers and the workflow comments say, in whatever position of a sentence. */
+const RULE_TEXT = "missing proxy does not fail the deployment";
+
+/** The outcomes with which doco-cd applied something or the watcher cannot tell: `[name, GITHUB_OUTPUT content]`. */
+const APPLIED_OR_UNKNOWN = [
+  ["outcome=applied", "outcome=applied\n"],
+  ["outcome=unknown", "outcome=unknown\n"],
+  ["no outcome line", "something=else\n"],
+  ["no GITHUB_OUTPUT", null],
+];
+
+/*
+ * A missing proxy never fails the deployment (AC-2): `watch` reports an empty list and a missing proxy in plain
+ * lines, with no log command, and exits 0 in every state in which it failed before.
+ */
+
+/** What `watch` reports for an empty list while `missing` were connected before; the count of each proxy is that of the empty answers. */
+function assertReported({ status, output }, missing = [PROXY]) {
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::"), undefined, `no log command is printed: ${output}`);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line, `a plain line states what the watcher saw: ${output}`);
+  const empty = Number(/\b(\d+) empty\b/.exec(line)?.[1]);
+  assert.ok(empty > 0, line);
+  // The list was empty in every one of those answers, so each proxy that was connected before was missing from every one.
+  for (const id of missing) assert.equal(Number(new RegExp(`${id} missing from (\\d+)`).exec(line)?.[1]), empty, line);
+  assert.ok(line.includes(MISSING_DOES_NOT_FAIL), line);
+  return line;
+}
+
+for (const [name, outcome] of APPLIED_OR_UNKNOWN) {
+  test(`watch reports an empty list and does not fail when the outcome is ${name}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+    assertReported(await watched({ broken: EMPTY, outcome }));
+  });
+}
 
 for (const outcome of ["unchanged", "stale"]) {
-  test(`watch states and does not fail on an empty list when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { status, output } = await watched({ broken: EMPTY, outcome: `outcome=${outcome}\n` });
+  test(`watch reports an empty list as a plain line when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+    assertReported(await watched({ broken: EMPTY, outcome: `outcome=${outcome}\n` }));
+  });
+}
+
+test("watch reports an empty list when the server ran alone before the deployment", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  const line = assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", slot: "solo" }));
+  assert.ok(line.includes("the server ran alone before the deployment"), line);
+});
+
+test("watch reports an empty list when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", skip: true }));
+});
+
+for (const [variable, text] of [["NGINX_BOOTSTRAP", "the nginx bootstrap"], ["NGINX_LIVE_UPGRADE", "NGINX_LIVE_UPGRADE=true, which is no longer read"]]) {
+  test(`watch reports an empty list with ${text}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+    assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { [variable]: "true" } }));
+  });
+
+  test(`watch reports an empty list with ${text} when the gap is longer than 20 s`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+    assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { [variable]: "true" }, skip: true }));
+  });
+}
+
+test("watch names every proxy that is missing when the list is empty", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] }), [PROXY, "proxy-2"]);
+});
+
+test("watch reports a proxy that is missing from a non-empty list and does not fail", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  const { status, output } = await watched({ broken: { status: 200, ids: ["proxy-2"] }, outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::"), undefined, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line?.includes(`${PROXY} missing from`), output);
+  assert.equal(line.includes("proxy-2"), false, `a proxy that stayed listed is not named: ${line}`);
+  assert.ok(line.includes(MISSING_DOES_NOT_FAIL), line);
+});
+
+test("watch reports a proxy that is missing when the answer states left for it, as for any other", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  const line = assertReported(await watched({ broken: { status: 200, ids: [], left: [{ id: PROXY, code: 1000, ownStop: true }] }, outcome: "outcome=applied\n" }));
+  assert.equal(line.includes("left by its own stop"), false, line);
+});
+
+test("watch states that every proxy connected before was listed when none is missing", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: { status: 200, ids: [PROXY] }, outcome: "outcome=applied\n" });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::"), undefined, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line?.includes("every proxy connected before was listed every time"), output);
+  assert.match(line, /\b0 failed, 0 empty\b/, line);
+  assert.equal(line.includes(MISSING_DOES_NOT_FAIL), false, `nothing is missing, so the sentence is not printed: ${line}`);
+});
+
+test("watch counts no empty list when no proxy was connected before", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", proxies: [] });
+  assert.equal(status, 0, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.match(line, /\b0 failed, 0 empty\b/, output);
+  assert.ok(line.includes("every proxy connected before was listed every time"), line);
+});
+
+/*
+ * A failed answer keeps its rule (AC-3): it fails the deployment when the server runs in two slots and
+ * something was applied, except within the 20 s of the nginx bootstrap.
+ */
+
+for (const [name, outcome] of APPLIED_OR_UNKNOWN) {
+  for (const [answer, broken, message] of FAILED_ANSWERS) {
+    test(`watch fails on ${answer} when the outcome is ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
+      const { status, output } = await watched({ broken, outcome });
+      assert.equal(status, 1, output);
+      const line = lineStarting(output, "::error::during the deployment:");
+      assert.ok(line, `an error line states what the watcher saw: ${output}`);
+      assert.match(line, /\b[1-9]\d* failed\b/, line);
+      assert.match(line, message, line);
+      assert.equal(line.includes(NOTHING_APPLIED), false, line);
+    });
+  }
+}
+
+test("watch fails when the last outcome line of GITHUB_OUTPUT is applied", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=unchanged\noutcome=applied\n" });
+  assert.equal(status, 1, output);
+  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
+});
+
+for (const outcome of ["unchanged", "stale"]) {
+  test(`watch states and does not fail on a failed answer when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: `outcome=${outcome}\n` });
     assert.equal(status, 0, output);
     const line = lineStarting(output, "::warning::during the deployment:");
     assert.ok(line, `a warning line states what the watcher saw: ${output}`);
     assert.ok(line.includes(NOTHING_APPLIED), line);
-    assert.ok(line.includes("missing from"), `the line names the proxy that was missing: ${line}`);
-    assert.equal(lineStarting(output, "::error::"), undefined, output);
+    assert.match(line, /\b[1-9]\d* failed\b/, line);
   });
 }
 
 test("watch takes the last outcome line of GITHUB_OUTPUT", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\nother=1\noutcome=unchanged\n" });
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\nother=1\noutcome=unchanged\n" });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
 });
 
 test("watch takes DEPLOY_OUTCOME before the GITHUB_OUTPUT file", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { DEPLOY_OUTCOME: "unchanged" } });
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { DEPLOY_OUTCOME: "unchanged" } });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
 });
 
 test("watch takes DEPLOY_OUTCOME when there is no GITHUB_OUTPUT file", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, env: { DEPLOY_OUTCOME: "unchanged" } });
+  const { status, output } = await watched({ broken: BAD_GATEWAY, env: { DEPLOY_OUTCOME: "unchanged" } });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
 });
 
-const FAILING_OUTCOMES = [
-  ["outcome=applied", "applied", "outcome=applied\n"],
-  ["outcome=unknown", "unknown", "outcome=unknown\n"],
-  ["no outcome line", "no outcome line", "something=else\n"],
-  ["no GITHUB_OUTPUT", "no GITHUB_OUTPUT", null],
-];
-for (const [, name, outcome] of FAILING_OUTCOMES) {
-  test(`watch fails on an empty list and names the missing proxy when the outcome is ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { status, output } = await watched({ broken: EMPTY, outcome });
-    assert.equal(status, 1, output);
-    const line = lineStarting(output, "::error::during the deployment:");
-    assert.ok(line, `an error line states what the watcher saw: ${output}`);
-    assert.match(line, /\b[1-9]\d* empty\b/, line);
-    assert.ok(line.includes(`${PROXY} missing from`), line);
-    assert.equal(line.includes(NOTHING_APPLIED), false, line);
-  });
-}
+test("watch allows failed answers during the nginx bootstrap while the gap stays within 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { NGINX_BOOTSTRAP: "true" } });
+  assert.equal(status, 0, output);
+  const line = lineStarting(output, "::warning::during the deployment:");
+  assert.ok(line?.includes("initial nginx setup allows at most 20 s"), output);
+  assert.match(line, /\b[1-9]\d* failed\b/, line);
+});
 
-test("watch fails when the last outcome line of GITHUB_OUTPUT is applied", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=unchanged\noutcome=applied\n" });
+test("watch fails on failed answers during the nginx bootstrap when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { NGINX_BOOTSTRAP: "true" }, skip: true });
   assert.equal(status, 1, output);
   assert.ok(lineStarting(output, "::error::during the deployment:"), output);
 });
 
-test("watch states and does not fail on a failed answer when doco-cd's outcome was unchanged", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=unchanged\n" });
-  assert.equal(status, 0, output);
-  const line = lineStarting(output, "::warning::during the deployment:");
-  assert.ok(line, `a warning line states what the watcher saw: ${output}`);
-  assert.ok(line.includes(NOTHING_APPLIED), line);
-  assert.match(line, /\b[1-9]\d* failed\b/, line);
+test("watch fails on a failed answer when NGINX_LIVE_UPGRADE is true, which it no longer reads", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { NGINX_LIVE_UPGRADE: "true" } });
+  assert.equal(status, 1, output);
+  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
 });
 
-test("watch fails on a failed answer when doco-cd's outcome was applied", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n" });
+test("watch only states a failed answer when the server ran alone before the deployment", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", slot: "solo" });
+  assert.equal(status, 0, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line?.includes("the server ran alone before the deployment"), output);
+  assert.match(line, /\b[1-9]\d* failed\b/, line);
+  assert.equal(lineStarting(output, "::"), undefined, output);
+});
+
+test("watch fails on a failed answer that carries a left entry", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: { status: 502, ids: [], left: [{ id: PROXY, code: 1000, ownStop: true }] }, outcome: "outcome=applied\n" });
   assert.equal(status, 1, output);
   const line = lineStarting(output, "::error::during the deployment:");
   assert.ok(line, output);
   assert.match(line, /\b[1-9]\d* failed\b/, line);
 });
 
-test("watch allows an empty list during the nginx bootstrap while the gap stays within 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { NGINX_BOOTSTRAP: "true" } });
-  assert.equal(status, 0, output);
-  const line = lineStarting(output, "::warning::during the deployment:");
-  assert.ok(line?.includes("initial nginx setup allows at most 20 s"), output);
+test("proxies prints the listed ids as a JSON array and ignores left", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const site = await startSite();
+  try {
+    site.setPool({ status: 200, ids: [PROXY, "proxy-2"], left: [{ id: "proxy-3", code: 1000, ownStop: true }] });
+    const { status, output } = await start(scratchDirectory(), ["proxies"], { SITE: site.url }).done;
+    assert.equal(status, 0, output);
+    assert.equal(output, `["${PROXY}","proxy-2"]\n`);
+  } finally {
+    await site.close();
+  }
 });
 
-test("watch fails on an empty list during the nginx bootstrap when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { NGINX_BOOTSTRAP: "true" }, skip: true });
-  assert.equal(status, 1, output);
-  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
-});
-
-test("watch allows an empty list during the nginx upgrade while the gap stays within 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { NGINX_LIVE_UPGRADE: "true" } });
-  assert.equal(status, 0, output);
-  const line = lineStarting(output, "::warning::during the deployment:");
-  assert.ok(line?.includes("nginx upgrade allows at most 20 s"), output);
-});
-
-test("watch fails on an empty list during the nginx upgrade when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { NGINX_LIVE_UPGRADE: "true" }, skip: true });
-  assert.equal(status, 1, output);
-  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
-});
-
-test("watch fails on a failed answer during the nginx upgrade", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { NGINX_LIVE_UPGRADE: "true" } });
-  assert.equal(status, 1, output);
-  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
-});
-
-test("watch only states an empty list when the server ran alone before the deployment", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", slot: "solo" });
-  assert.equal(status, 0, output);
-  const line = lineStarting(output, "during the deployment:");
-  assert.ok(line?.includes("the server ran alone before the deployment"), output);
-  assert.equal(lineStarting(output, "::"), undefined, output);
+test("proxies fails on a failed answer and prints no list", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const site = await startSite();
+  try {
+    site.setPool(BAD_GATEWAY);
+    const { status, output } = await start(scratchDirectory(), ["proxies"], { SITE: site.url }).done;
+    assert.notEqual(status, 0, output);
+    assert.equal(output.includes("["), false, output);
+    assert.match(output, /proxy health answered 502/, output);
+  } finally {
+    await site.close();
+  }
 });
 
 /**
- * Runs `check` against a site that lists no proxy (or, with `pool`, answers as given) while `before.json` names PROXY (or, with `proxies`, those ids). `check` runs its
- * checks one after the other under a 3 s deadline; the disk check cannot pass here (`/health` states no
- * disk space, so the script never reaches ghcr.io), so the exit status is not what these cases are about.
+ * Runs `check` against a site that lists no proxy (or, with `pool`, answers as given) while `before.json` names PROXY (or, with `proxies`, those ids).
+ * `site` are the options of the stub (`routes`, `refuseUpgrade`); `deadline` is `VERIFY_DEADLINE_MS`. `check` runs its checks one after the other
+ * under that deadline; the disk check cannot pass here (`/health` states no disk space, so the script never reaches ghcr.io), so the
+ * exit status is not what the proxy cases are about. Returns the exit status, the output, the job summary the script wrote and how often the pool was asked.
  */
-async function checked({ outcome, pool = EMPTY, proxies = [PROXY] }) {
-  const site = await startSite();
+async function checked({ outcome, pool = EMPTY, proxies = [PROXY], site: siteOptions = {}, deadline = "3000" }) {
+  const site = await startSite(siteOptions);
   const dir = scratchDirectory();
   try {
     site.setPool(pool);
     const before = path.join(dir, "before.json");
     writeFileSync(before, JSON.stringify(proxies));
-    const env = { SITE: site.url, VERIFY_DEADLINE_MS: "3000" };
+    const summaryFile = path.join(dir, "summary.md");
+    const env = { SITE: site.url, VERIFY_DEADLINE_MS: deadline, GITHUB_STEP_SUMMARY: summaryFile };
     if (outcome !== null) env.DEPLOY_OUTCOME = outcome;
-    return await start(dir, ["check", before], env).done;
+    const result = await start(dir, ["check", before], env).done;
+    return { ...result, summary: existsSync(summaryFile) ? readFileSync(summaryFile, "utf8") : "", poolAsks: site.poolAsks() };
   } finally {
     await site.close();
   }
 }
 
-test("check does not compare proxies when doco-cd's outcome was unchanged and says so", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "unchanged" });
-  assert.ok(output.includes("ok: proxies reconnected"), output);
-  assert.equal(output.includes("::error::proxies reconnected"), false, output);
-  assert.match(output, /applied nothing/, output);
-});
+const NOT_LISTED = "proxies reconnected: not listed now, which does not fail the deployment: ";
+const ALL_LISTED = "proxies reconnected: every proxy connected before is listed";
+const linesOf = (text) => text.split("\n");
 
-test("check does not compare proxies when doco-cd's outcome was stale", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "stale" });
-  assert.ok(output.includes("ok: proxies reconnected"), output);
-  assert.equal(output.includes("::error::proxies reconnected"), false, output);
-});
-
-for (const outcome of ["applied", "unknown", null]) {
-  test(`check fails on a proxy that is not listed again when the outcome is ${outcome ?? "not given"}`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { output } = await checked({ outcome });
-    assert.ok(output.includes(`::error::proxies reconnected: not reconnected yet: ${PROXY}`), output);
-    assert.equal(output.includes("ok: proxies reconnected"), false, output);
-  });
+/** The one `::error::` line of a `check` against the stub is the disk check, which cannot pass offline: nothing else failed. */
+function assertOnlyDiskFailed(output) {
+  const errors = errorLines(output);
+  assert.equal(errors.length, 1, output);
+  assert.ok(errors[0].startsWith("::error::disk space:"), output);
 }
 
-for (const outcome of ["unchanged", "stale"]) {
-  test(`check does not read the proxy list when doco-cd's outcome was ${outcome}, so a failed answer of the pool passes`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { output } = await checked({ outcome, pool: BAD_GATEWAY });
+/** `check` states `line` in its output and in the job summary and passes `proxies reconnected`. */
+function assertStated({ output, summary }, line) {
+  assert.ok(output.includes("ok: proxies reconnected"), output);
+  assert.ok(linesOf(output).includes(line), `the output has the line ${line}: ${output}`);
+  assert.ok(linesOf(summary).includes(line), `the job summary has the line ${line}: ${summary}`);
+  assertOnlyDiskFailed(output);
+}
+
+/** Ids that are log commands or hold a line break: `[name, ids, how `printable` shows each]`. */
+const HOSTILE_IDS = [
+  ["is a log command", ["::error::boom", "::stop-commands::x"], ["::error::boom", "::stop-commands::x"]],
+  ["has a line break", ["a\n::error::boom", "b\n::stop-commands::x"], ["a\\u000a::error::boom", "b\\u000a::stop-commands::x"]],
+];
+
+/** A pool answer whose `clients` and `left` carry ids that are not in the before list and would inject a log command. */
+const HOSTILE_POOL = {
+  status: 200,
+  ids: ["x\n::error::injected"],
+  left: [{ id: "y\n::error::injected", code: 1000, ownStop: true }, { id: "z\n::error::injected", code: "1000\n::error::injected", ownStop: true }],
+};
+
+describe("check and handover", { concurrency: true }, () => {
+  test("check does not compare proxies when doco-cd's outcome was unchanged and says so", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { output } = await checked({ outcome: "unchanged" });
+    assert.ok(output.includes("ok: proxies reconnected"), output);
+    assert.equal(output.includes("::error::proxies reconnected"), false, output);
+    assert.match(output, /applied nothing/, output);
+  });
+
+  test("check does not compare proxies when doco-cd's outcome was stale", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { output } = await checked({ outcome: "stale" });
     assert.ok(output.includes("ok: proxies reconnected"), output);
     assert.equal(output.includes("::error::proxies reconnected"), false, output);
   });
+
+  /*
+   * A proxy that is not listed passes `check` and is printed (AC-1).
+   */
+
+  for (const outcome of ["applied", "unknown", null]) {
+    test(`check passes and states a proxy that is not listed when the outcome is ${outcome ?? "not given"}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+      assertStated(await checked({ outcome }), `${NOT_LISTED}${PROXY}`);
+    });
+  }
+
+  test("check states that every proxy connected before is listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    assertStated(await checked({ outcome: "applied", pool: { status: 200, ids: [PROXY] } }), ALL_LISTED);
+  });
+
+  test("check names only the proxy that is not listed while another proxy is listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    assertStated(await checked({ outcome: "applied", pool: { status: 200, ids: ["proxy-2"] }, proxies: [PROXY, "proxy-2"] }), `${NOT_LISTED}${PROXY}`);
+  });
+
+  test("check names every proxy that is not listed, in the order of the before list", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    assertStated(await checked({ outcome: "applied", proxies: [PROXY, "proxy-2"] }), `${NOT_LISTED}${PROXY}, proxy-2`);
+  });
+
+  test("check treats a proxy the answer states left for like any other that is not listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    const result = await checked({ outcome: "applied", pool: { status: 200, ids: [], left: [{ id: PROXY, code: 1000, ownStop: true }] } });
+    assertStated(result, `${NOT_LISTED}${PROXY}`);
+    assert.equal(result.output.includes("own stop"), false, result.output);
+  });
+
+  test("check reads the pool once and does not wait for a proxy that is not listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    // The deadline is long enough for the pool item to be tried again and again if it waited; the disk item fails until it, so the run lasts as long.
+    const { output, poolAsks } = await checked({ outcome: "applied", deadline: "12000" });
+    assert.ok(output.includes("ok: proxies reconnected"), output);
+    assert.equal(poolAsks, 1, `the pool was asked ${poolAsks} times: ${output}`);
+  });
+
+  /*
+   * A failed answer of the pool keeps failing `check` (AC-4), unless nothing was applied.
+   */
+
+  for (const [answer, pool, message] of FAILED_ANSWERS) {
+    test(`check fails on ${answer} when the outcome was applied`, { timeout: CASE_TIMEOUT_MS }, async () => {
+      const { output } = await checked({ outcome: "applied", pool });
+      const line = lineStarting(output, "::error::proxies reconnected:");
+      assert.ok(line, output);
+      assert.match(line, message, line);
+      assert.equal(output.includes("ok: proxies reconnected"), false, output);
+    });
+  }
+
+  for (const outcome of ["unchanged", "stale"]) {
+    test(`check does not read the proxy list when doco-cd's outcome was ${outcome}, so a failed answer of the pool passes`, { timeout: CASE_TIMEOUT_MS }, async () => {
+      const { output } = await checked({ outcome, pool: BAD_GATEWAY });
+      assert.ok(output.includes("ok: proxies reconnected"), output);
+      assert.equal(output.includes("::error::proxies reconnected"), false, output);
+      assert.match(output, /applied nothing/, output);
+    });
+  }
+
+  /*
+   * Every other check still fails, whatever the proxies do (AC-5): the stub pool is empty and before names a proxy.
+   */
+
+  const OTHER_CHECKS = [
+    ["server version", { routes: { "/env.js": [200, "application/javascript", 'window.env = { version: "9.9.9" };'] } }, "/env.js reports 9.9.9, expected 1.2.3"],
+    ["nginx revision", { routes: { "/_infra/revision": [200, "text/plain", "8\n"] } }, "nginx serves revision 8, expected 7"],
+    ["static files", { routes: { "/": [200, "text/html", "<div></div>"] } }, "/ answered 200 without the page"],
+    ["signalling WebSocket", { refuseUpgrade: true }, "failed to open"],
+    ["disk space", {}, "/health states no disk space"],
+  ];
+  for (const [name, site, message] of OTHER_CHECKS) {
+    test(`check fails on ${name} with exit 1 while the pool is empty`, { timeout: CASE_TIMEOUT_MS }, async () => {
+      const { status, output } = await checked({ outcome: "applied", site });
+      assert.equal(status, 1, output);
+      const line = lineStarting(output, `::error::${name}:`);
+      assert.ok(line, output);
+      assert.ok(line.includes(message), line);
+      assert.equal(output.includes(`ok: ${name}`), false, output);
+    });
+  }
+
+  /** `handover` against a site whose `/healthz` answers `healthz` in turn, in a scratch directory with slots a and b. */
+  async function handedOver(healthz, deadline) {
+    const site = await startSite({ healthz });
+    try {
+      return await start(scratchDirectory({ slots: ["a", "b"] }), ["handover"], { SITE: site.url, VERIFY_DEADLINE_MS: deadline }).done;
+    } finally {
+      await site.close();
+    }
+  }
+
+  const report = (version, slot, state) => ({ version, instance: { slot, state } });
+
+  test("handover ends when the slot of the new version serves and the other stands by", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { status, output } = await handedOver([report("1.2.3", "a", "serving"), report("1.2.2", "b", "standby")], "120000");
+    assert.equal(status, 0, output);
+    assert.ok(output.includes("ok: the handover to 1.2.3 ended"), output);
+  });
+
+  test("handover fails when the slot of the new version stands by while the other serves", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { status, output } = await handedOver([report("1.2.3", "b", "standby"), report("1.2.2", "a", "serving")], "120000");
+    assert.equal(status, 1, output);
+    assert.ok(output.includes("::error::the slot running 1.2.3 stands by while the other serves: "), output);
+    assert.ok(output.includes("b=1.2.3 standby"), output);
+  });
+
+  test("handover fails when the new version does not appear within VERIFY_DEADLINE_MS", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { status, output } = await handedOver([report("1.2.2", "a", "serving")], "1000");
+    assert.equal(status, 1, output);
+    assert.ok(output.includes("::error::no handover to 1.2.3 after"), output);
+  });
+
+  /*
+   * An id is printed only from the before list, after a fixed prefix and with its control characters written out (AC-7):
+   * the server accepts any non-empty id from a legacy proxy, so an id may be `::error::boom`, and a line that starts with
+   * it is a GitHub Actions log command. An id with a line break would start a line of its own. Text of the pool answer is never printed.
+   */
+
+  /** `check` fails its disk check on the stub, so `::error::disk space:` is the one other command it prints. */
+  const CHECK_COMMANDS = ["::error::disk space:"];
+
+  for (const [name, ids, shown] of HOSTILE_IDS) {
+    test(`check prints an id that ${name} only after a fixed prefix when its proxy is not listed`, { timeout: CASE_TIMEOUT_MS, todo: "AC-7" }, async () => {
+      const { output } = await checked({ outcome: "applied", proxies: ids });
+      assert.ok(linesOf(output).includes(`${NOT_LISTED}${shown.join(", ")}`), output);
+      assert.deepEqual(foreignCommands(output, CHECK_COMMANDS), [], output);
+    });
+  }
+
+  test("check prints no text of a pool answer", { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { output } = await checked({ outcome: "applied", pool: HOSTILE_POOL });
+    assert.equal(output.includes("injected"), false, output);
+  });
+});
+
+/** The lines of `output` that start with `::` but with none of the fixed `allowed` prefixes: a log command with text from an id. */
+function foreignCommands(output, allowed = []) {
+  return output.split("\n").filter((line) => line.startsWith("::") && !allowed.some((prefix) => line.startsWith(prefix)));
 }
 
-test("check fails on a failed answer of the pool when the outcome was applied", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: BAD_GATEWAY });
-  assert.ok(output.includes("::error::proxies reconnected: proxy health answered 502"), output);
-  assert.equal(output.includes("ok: proxies reconnected"), false, output);
+for (const [name, ids, shown] of HOSTILE_IDS) {
+  test(`watch prints an id that ${name} only after a fixed prefix when its proxy is missing`, { timeout: CASE_TIMEOUT_MS, todo: "AC-7" }, async () => {
+    const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", proxies: ids });
+    assert.equal(status, 0, output);
+    assert.deepEqual(foreignCommands(output), [], output);
+    assert.ok(output.includes(`proxies missing at times: ${shown[0]} missing from`), output);
+    assert.ok(output.includes(`, ${shown[1]} missing from`), output);
+  });
+}
+
+test("watch prints no text of a pool answer", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await watched({ broken: HOSTILE_POOL, outcome: "outcome=applied\n" });
+  assert.ok(lineStarting(output, "during the deployment:")?.includes(`${PROXY} missing from`), output);
+  assert.equal(output.includes("injected"), false, `an id that is only in the pool answer is not printed at all: ${output}`);
 });
 
 /** The text of the step named `name` in a workflow file, up to the next step. */
@@ -369,6 +672,15 @@ function section(text, heading) {
   return next === -1 ? rest : rest.slice(0, next + 4);
 }
 
+/** The comment at the top of a script, up to its first line that is not a `//` line, as one line. */
+function header(file) {
+  const lines = sourceOf(file).split("\n");
+  return flat(lines.slice(0, lines.findIndex((line) => !line.startsWith("//"))).join("\n"));
+}
+
+/** The `#` comment lines of a workflow step, as one line. */
+const stepComments = (step) => step.split("\n").filter((line) => /^\s*#/.test(line)).map((line) => line.replace(/^\s*#\s?/, "")).join(" ");
+
 test("main.yml runs the site check with the deployment's outcome and skips the page check when nothing was applied", () => {
   const main = sourceOf(".github/workflows/main.yml");
   const site = stepText(main, "Site after the deployment");
@@ -379,15 +691,29 @@ test("main.yml runs the site check with the deployment's outcome and skips the p
   assert.ok(condition.includes("steps.deploy.outputs.outcome != 'unchanged'"), condition);
 });
 
-test("main.yml job checks runs this test file once", () => {
+/** The test file `file` is run by exactly one step of job `checks`, and only for the head matrix entry, as the yq-install step is. */
+function assertRunByOneStepOfChecks(file) {
   const main = sourceOf(".github/workflows/main.yml");
-  assert.equal(main.split("node --test test/verify-site-watch.test.js").length - 1, 1, "one step runs the file");
+  const command = `node --test ${file}`;
+  assert.equal(main.split(command).length - 1, 1, "one step runs the file");
   const jobStart = main.indexOf("\n  checks:\n");
   const jobEnd = main.indexOf("\n  required:\n");
-  const run = main.indexOf("node --test test/verify-site-watch.test.js");
+  const run = main.indexOf(command);
   assert.ok(run > jobStart && run < jobEnd, "the step is in job checks");
   const step = main.slice(main.lastIndexOf("- name:", run), run);
   assert.match(step, /\n\s+if: matrix\.head\n/, "the step runs for the head matrix entry only, as the yq-install step does");
+}
+
+test("main.yml job checks runs this test file once", () => {
+  assertRunByOneStepOfChecks("test/verify-site-watch.test.js");
+});
+
+test("main.yml job checks runs the page check's test file once", { todo: "AC-9" }, () => {
+  assertRunByOneStepOfChecks("test/verify-page.test.js");
+});
+
+test("main.yml names no step after a proxy that left by its own stop", { todo: "AC-9" }, () => {
+  assert.doesNotMatch(sourceOf(".github/workflows/main.yml"), /- name: .*excuse a proxy/);
 });
 
 test("README states the rule in 'How a change reaches the droplet' and in 'Two server slots'", () => {
@@ -397,219 +723,71 @@ test("README states the rule in 'How a change reaches the droplet' and in 'Two s
   }
 });
 
+test("README states that a missing proxy does not fail the deployment in 'How a change reaches the droplet' and in 'Two server slots'", { todo: "AC-9" }, () => {
+  const readme = sourceOf("README.md");
+  for (const heading of ["How a change reaches the droplet", "Two server slots"]) {
+    assert.ok(flat(section(readme, heading)).includes(RULE_TEXT), `${heading} says that a missing proxy does not fail the deployment`);
+  }
+});
+
 test("verify-site.mjs and the deploy.mjs header state the rule", () => {
   for (const file of ["scripts/verify-site.mjs", "scripts/deploy.mjs"]) {
     assert.ok(flat(sourceOf(file)).includes("applied nothing"), `${file} says that a deployment that applied nothing is not failed`);
   }
 });
 
-/*
- * A proxy that stopped itself (torrent-tv/meta#522, openspec change `deploy-checks-excuse-a-proxy-that-stopped`:
- * AC-7 to AC-12). The server states how a tunnel closed in `left: [{ id, code, ownStop }]` of the pool answer;
- * the stub answers `left` as the pool object holds it. AC-9 is the cases above, unchanged, and the two guards below.
- */
-
-/** A `left` entry the server states for a proxy that closed its tunnel by its own stop. */
-const stopped = (id = PROXY, code = 1000) => ({ id, code, ownStop: true });
-/** A pool answer with `ids` listed and `left` stated. */
-const pool = (left, ids = []) => ({ status: 200, ids, left });
-
-const lineIncluding = (output, text) => output.split("\n").find((line) => line.includes(text));
-
-test("watch does not fail on an empty list when the proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool([stopped()]), outcome: "outcome=applied\n" });
-  assert.equal(status, 0, output);
-  assert.equal(lineStarting(output, "::error::"), undefined, output);
-  const line = lineStarting(output, "during the deployment:");
-  assert.ok(line, `a plain line states what the watcher saw: ${output}`);
-  assert.ok(line.includes(`${PROXY} left by its own stop (code 1000), missing from`), line);
-});
-
-test("watch states the proxy that left by its own stop while another proxy is listed", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool([stopped(PROXY, 1011)], ["proxy-2"]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
-  assert.equal(status, 0, output);
-  assert.equal(lineStarting(output, "::error::"), undefined, output);
-  const line = lineIncluding(output, "during the deployment:");
-  assert.ok(line?.includes(`${PROXY} left by its own stop (code 1011), missing from`), output);
-  assert.equal(line.includes("proxy-2"), false, `a proxy that stayed listed is not named: ${line}`);
-});
-
-test("watch states every proxy that left by its own stop when the list is empty (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool([stopped(PROXY, 1000), stopped("proxy-2", 1011)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
-  assert.equal(status, 0, output);
-  assert.equal(lineStarting(output, "::error::"), undefined, output);
-  const line = lineStarting(output, "during the deployment:");
-  assert.ok(line?.includes(`${PROXY} left by its own stop (code 1000), missing from`), output);
-  assert.ok(line.includes("proxy-2 left by its own stop (code 1011), missing from"), output);
-});
-
-test("watch states and does not fail on a proxy missing from a non-empty list when it has no evidence (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool(undefined, ["proxy-2"]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
-  assert.equal(status, 0, output);
-  assert.equal(lineStarting(output, "::error::"), undefined, output);
-  assert.ok(lineIncluding(output, "during the deployment:")?.includes(`${PROXY} missing from`), output);
-});
-
-/** What a `left` that gives no evidence of an own stop of PROXY can hold. */
-const NO_EVIDENCE = [
-  ["left is absent (an old server)", undefined],
-  ["left holds code 1006 with ownStop false", [{ id: PROXY, code: 1006, ownStop: false }]],
-  ["left holds code 1012 with ownStop false", [{ id: PROXY, code: 1012, ownStop: false }]],
-  ["ownStop is the string true", [{ id: PROXY, code: 1000, ownStop: "true" }]],
-  ["ownStop is the number 1", [{ id: PROXY, code: 1000, ownStop: 1 }]],
-  ["ownStop is missing from the entry", [{ id: PROXY, code: 1000 }]],
-  ["left names another proxy", [stopped("proxy-2")]],
-  ["left is empty", []],
-  ["left is a string", "proxy-1"],
-  ["left is null", null],
-  ["left is an object keyed by id", { [PROXY]: { code: 1000, ownStop: true } }],
-  ["the code of the own stop is a string", [{ id: PROXY, code: "1000", ownStop: true }]],
-  ["the code of the own stop is not an integer", [{ id: PROXY, code: 1000.5, ownStop: true }]],
-  ["the code of the own stop is missing", [{ id: PROXY, ownStop: true }]],
-];
-for (const [name, left] of NO_EVIDENCE) {
-  test(`watch fails on an empty list and names the missing proxy when ${name} (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { status, output } = await watched({ broken: pool(left), outcome: "outcome=applied\n" });
-    assert.equal(status, 1, output);
-    const line = lineStarting(output, "::error::during the deployment:");
-    assert.ok(line, `an error line states what the watcher saw: ${output}`);
-    assert.match(line, /\b[1-9]\d* empty\b/, line);
-    assert.ok(line.includes(`${PROXY} missing from`), line);
-    assert.equal(line.includes("left by its own stop"), false, line);
-  });
-}
-
-test("watch names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool([stopped(PROXY)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
-  assert.equal(status, 1, output);
-  const line = lineStarting(output, "::error::during the deployment:");
-  assert.ok(line, output);
-  assert.match(line, /\b[1-9]\d* empty\b/, line);
-  assert.ok(line.includes("proxy-2 missing from"), line);
-  assert.equal(line.includes(`${PROXY} missing from`), false, `the proxy with evidence is not named as missing: ${line}`);
-  assert.ok(line.includes(`${PROXY} left by its own stop (code 1000)`), `the proxy with evidence is stated as such: ${line}`);
-});
-
-test("watch fails on a failed answer that carries a left entry of an own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: { status: 502, ids: [], left: [stopped()] }, outcome: "outcome=applied\n" });
-  assert.equal(status, 1, output);
-  const line = lineStarting(output, "::error::during the deployment:");
-  assert.ok(line, output);
-  assert.match(line, /\b[1-9]\d* failed\b/, line);
-});
-
-test("proxies prints the listed ids as a JSON array when the answer states left", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const site = await startSite();
-  try {
-    site.setPool({ status: 200, ids: [PROXY, "proxy-2"], left: [stopped("proxy-3")] });
-    const { status, output } = await start(scratchDirectory(), ["proxies"], { SITE: site.url }).done;
-    assert.equal(status, 0, output);
-    assert.equal(output, `["${PROXY}","proxy-2"]\n`);
-  } finally {
-    await site.close();
+test("the headers of verify-site.mjs and verify-page.mjs state that a missing proxy does not fail the deployment", { todo: "AC-9" }, () => {
+  for (const file of ["scripts/verify-site.mjs", "scripts/verify-page.mjs"]) {
+    assert.ok(header(file).includes(RULE_TEXT), `the header of ${file} says that a missing proxy does not fail the deployment`);
   }
 });
 
-test("check passes when the proxy left by its own stop and says so (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: pool([stopped()]) });
-  assert.ok(output.includes("ok: proxies reconnected"), output);
-  assert.equal(output.includes("::error::proxies reconnected"), false, output);
-  const line = lineIncluding(output, "left by its own stop");
-  assert.ok(line?.includes(PROXY), `a line names the proxy that left by its own stop: ${output}`);
+test("the comments of the steps 'Move production and apply' and 'Page after the deployment' state that a missing proxy does not fail the deployment", { todo: "AC-9" }, () => {
+  const main = sourceOf(".github/workflows/main.yml");
+  for (const name of ["Move production and apply", "Page after the deployment"]) {
+    assert.ok(stepComments(stepText(main, name)).includes(RULE_TEXT), `the comments of "${name}" say that a missing proxy does not fail the deployment`);
+  }
 });
 
-test("check passes when one proxy is listed and the other left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: pool([stopped()], ["proxy-2"]), proxies: [PROXY, "proxy-2"] });
-  assert.ok(output.includes("ok: proxies reconnected"), output);
-  assert.equal(output.includes("::error::proxies reconnected"), false, output);
-  assert.ok(lineIncluding(output, "left by its own stop")?.includes(PROXY), output);
-});
-
-test("check names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: pool([stopped()]), proxies: [PROXY, "proxy-2"] });
-  assert.ok(output.includes("::error::proxies reconnected: not reconnected yet: proxy-2\n"), output);
-  assert.equal(output.includes("ok: proxies reconnected"), false, output);
-});
-
-const NO_EVIDENCE_FOR_CHECK = ["left is absent (an old server)", "left holds code 1006 with ownStop false", "ownStop is the string true", "left names another proxy"];
-for (const [name, left] of NO_EVIDENCE.filter(([title]) => NO_EVIDENCE_FOR_CHECK.includes(title))) {
-  test(`check fails on a proxy that is not listed again when ${name} (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { output } = await checked({ outcome: "applied", pool: pool(left) });
-    assert.ok(output.includes(`::error::proxies reconnected: not reconnected yet: ${PROXY}`), output);
-    assert.equal(output.includes("ok: proxies reconnected"), false, output);
-  });
-}
-
-test("check fails on a proxy that is not listed again while another proxy is listed (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: pool(undefined, ["proxy-2"]), proxies: [PROXY, "proxy-2"] });
-  assert.ok(output.includes(`::error::proxies reconnected: not reconnected yet: ${PROXY}\n`), output);
-  assert.equal(output.includes("ok: proxies reconnected"), false, output);
-});
-
-test("watch prints no text of a left entry", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const hostile = { id: "x\n::error::injected", code: "1000\n::error::", ownStop: true };
-  const hostileWithCode = { id: "y\n::error::injected", code: 1000, ownStop: true };
-  const { output } = await watched({ broken: pool([stopped(), hostile, hostileWithCode]), outcome: "outcome=applied\n" });
-  assert.ok(output.includes(`${PROXY} left by its own stop (code 1000)`), `the entry of a proxy of the before list is stated: ${output}`);
-  assert.equal(lineStarting(output, "::error::injected"), undefined, output);
-  assert.equal(output.includes("injected"), false, `an id that is not in the before list is not printed at all: ${output}`);
-});
-
-test("watch ignores a left entry whose code is not an integer and prints none of it", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const hostile = { id: "proxy-2", code: "1000\n::error::injected", ownStop: true };
-  const { status, output } = await watched({ broken: pool([stopped(), hostile]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
-  assert.equal(status, 1, output);
-  assert.ok(lineStarting(output, "::error::during the deployment:")?.includes("proxy-2 missing from"), output);
-  assert.ok(output.includes(`${PROXY} left by its own stop (code 1000)`), output);
-  assert.equal(lineStarting(output, "::error::injected"), undefined, output);
-  assert.equal(output.includes("injected"), false, output);
+test("README, the scripts and main.yml no longer speak of an own stop", { todo: "AC-9" }, () => {
+  for (const file of ["README.md", ".github/workflows/main.yml", ...readdirSync(path.join(INFRA, "scripts")).filter((name) => name.endsWith(".mjs")).map((name) => `scripts/${name}`)]) {
+    assert.doesNotMatch(flat(sourceOf(file)), /own stop/i, file);
+  }
 });
 
 /*
- * An id of the before list is printed only after a fixed prefix (AC-12, Constraint 6): the server accepts any
- * non-empty id from a legacy proxy, so an id may be `::error::boom`, and a line that starts with it is a GitHub
- * Actions log command. An id with a line break would start a line of its own, so none may break the line.
+ * The dead code is gone (AC-8): `nginx-upgrade-required.mjs` states only whether nginx bootstraps; the names of the removed
+ * evidence, rule and variable are in no script, workflow or README (the module's exports are checked in test/proxy-pool.test.js).
  */
 
-const COMMAND_IDS = ["::error::boom", "::stop-commands::x"];
-const LINE_BREAK_IDS = ["a\n::error::boom", "b\n::stop-commands::x"];
-
-/** The lines of `output` that start with `::` but with none of the fixed `allowed` prefixes: a log command with text from an id. */
-const foreignCommands = (output, allowed = []) => output.split("\n").filter((line) => line.startsWith("::") && !allowed.some((prefix) => line.startsWith(prefix)));
-
-/** `watch` on a site where every proxy of `ids` left by its own stop. */
-async function watchedAfterOwnStops(ids) {
-  const { status, output } = await watched({ broken: pool(ids.map((id) => stopped(id))), outcome: "outcome=applied\n", proxies: ids });
-  assert.equal(status, 0, output);
-  assert.ok(output.includes("left by its own stop"), `the proxies are stated: ${output}`);
-  assert.deepEqual(foreignCommands(output), [], output);
+/** What `nginx-upgrade-required.mjs` writes to `GITHUB_OUTPUT` for a repository whose `docker-compose.yml` is `first` at one commit and `second` at the next. */
+function nginxOutput(first, second) {
+  caseNumber += 1;
+  const dir = path.join(root, `repository-${caseNumber}`);
+  mkdirSync(dir);
+  const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], { cwd: dir, env, stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  writeFileSync(path.join(dir, "docker-compose.yml"), first);
+  git("add", "docker-compose.yml");
+  git("commit", "-q", "-m", "first");
+  writeFileSync(path.join(dir, "docker-compose.yml"), second);
+  git("commit", "-q", "-a", "--allow-empty", "-m", "second");
+  const output = path.join(dir, "github-output");
+  execFileSync(process.execPath, [path.join(INFRA, "scripts/nginx-upgrade-required.mjs"), "HEAD~1", "HEAD"], { cwd: dir, env: { ...env, GITHUB_OUTPUT: output }, stdio: "pipe" });
+  return readFileSync(output, "utf8");
 }
 
-test("watch prints an id that is a log command only after a fixed prefix when its proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, () => watchedAfterOwnStops(COMMAND_IDS));
+const compose = (nginxImage, helperImage) => `services:\n  nginx:\n    image: ${nginxImage}\n  nginx-upgrade:\n    image: ${helperImage}\n`;
 
-test("watch prints an id that has a line break only after a fixed prefix when its proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, () => watchedAfterOwnStops(LINE_BREAK_IDS));
-
-test("watch prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { status, output } = await watched({ broken: pool(undefined), outcome: "outcome=applied\n", proxies: LINE_BREAK_IDS });
-  assert.equal(status, 1, output);
-  assert.ok(lineStarting(output, "::error::during the deployment:"), output);
-  assert.deepEqual(foreignCommands(output, ["::error::during the deployment:"]), [], output);
+test("nginx-upgrade-required writes bootstrap=false and nothing else when the nginx service is unchanged", { todo: "AC-8" }, () => {
+  assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:1", "helper:1")), "bootstrap=false\n");
 });
 
-/** `check` fails its disk check on the stub, so `::error::disk space:` is the one other command it prints. */
-const CHECK_COMMANDS = ["::error::disk space:"];
+test("nginx-upgrade-required writes bootstrap=true and nothing else when the nginx service changed", { todo: "AC-8" }, () => {
+  assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:2", "helper:1")), "bootstrap=true\n");
+});
 
-for (const [name, ids] of [["is a log command", COMMAND_IDS], ["has a line break", LINE_BREAK_IDS]]) {
-  test(`check prints an id that ${name} only after a fixed prefix when its proxy left by its own stop (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
-    const { output } = await checked({ outcome: "applied", pool: pool(ids.map((id) => stopped(id))), proxies: ids });
-    assert.ok(output.includes("ok: proxies reconnected"), output);
-    assert.ok(output.includes("left by its own stop"), `the proxies are stated: ${output}`);
-    assert.deepEqual(foreignCommands(output, CHECK_COMMANDS), [], output);
-  });
-}
-
-test("check prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
-  const { output } = await checked({ outcome: "applied", pool: pool(undefined), proxies: LINE_BREAK_IDS });
-  assert.ok(output.includes("::error::proxies reconnected: not reconnected yet:"), output);
-  assert.deepEqual(foreignCommands(output, [...CHECK_COMMANDS, "::error::proxies reconnected: not reconnected yet:"]), [], output);
+test("nginx-upgrade-required writes bootstrap=false when only the helper image changed", { todo: "AC-8" }, () => {
+  assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:1", "helper:2")), "bootstrap=false\n");
 });
