@@ -295,15 +295,15 @@ test("watch only states an empty list when the server ran alone before the deplo
 });
 
 /**
- * Runs `check` against a site that lists no proxy while `before.json` names PROXY. `check` runs its
+ * Runs `check` against a site that lists no proxy (or, with `pool`, answers as given) while `before.json` names PROXY. `check` runs its
  * checks one after the other under a 3 s deadline; the disk check cannot pass here (`/health` states no
  * disk space, so the script never reaches ghcr.io), so the exit status is not what these cases are about.
  */
-async function checked({ outcome }) {
+async function checked({ outcome, pool = EMPTY }) {
   const site = await startSite();
   const dir = scratchDirectory();
   try {
-    site.setPool(EMPTY);
+    site.setPool(pool);
     const before = path.join(dir, "before.json");
     writeFileSync(before, JSON.stringify([PROXY]));
     const env = { SITE: site.url, VERIFY_DEADLINE_MS: "3000" };
@@ -334,6 +334,20 @@ for (const outcome of ["applied", "unknown", null]) {
     assert.equal(output.includes("ok: proxies reconnected"), false, output);
   });
 }
+
+for (const outcome of ["unchanged", "stale"]) {
+  test(`check does not read the proxy list when doco-cd's outcome was ${outcome}, so a failed answer of the pool passes`, { todo: "AC-5", timeout: CASE_TIMEOUT_MS }, async () => {
+    const { output } = await checked({ outcome, pool: BAD_GATEWAY });
+    assert.ok(output.includes("ok: proxies reconnected"), output);
+    assert.equal(output.includes("::error::proxies reconnected"), false, output);
+  });
+}
+
+test("check fails on a failed answer of the pool when the outcome was applied", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await checked({ outcome: "applied", pool: BAD_GATEWAY });
+  assert.ok(output.includes("::error::proxies reconnected: proxy health answered 502"), output);
+  assert.equal(output.includes("ok: proxies reconnected"), false, output);
+});
 
 /** The text of the step named `name` in a workflow file, up to the next step. */
 function stepText(text, name) {
