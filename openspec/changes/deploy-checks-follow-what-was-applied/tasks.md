@@ -82,6 +82,8 @@ Positive (the behaviour the AC asks for):
 4. `check` with `DEPLOY_OUTCOME` `unchanged` or `stale`, a proxy in `before.json` and an empty pool: the
    output has `ok: proxies reconnected`, no `::error::proxies reconnected`, and for `unchanged` the words
    `applied nothing` (AC-5).
+   The same with a pool endpoint that answers 502: `ok: proxies reconnected`, no `::error::proxies reconnected`
+   (the proxy list is not read when nothing was applied) (AC-5).
 5. Workflow and docs text (AC-6, AC-7, AC-8).
 
 Negative (each states the expected error; these cases pass on the unchanged script and guard it):
@@ -91,7 +93,8 @@ Negative (each states the expected error; these cases pass on the unchanged scri
    `applied nothing` (AC-2).
 2. `applied` with answers of 502: exit 1, `::error::` with a failed count above 0 (AC-3).
 3. `check` with `applied`, `unknown` or no outcome: `::error::proxies reconnected: not reconnected yet: proxy-1`
-   and no `ok: proxies reconnected` (AC-5).
+   and no `ok: proxies reconnected` (AC-5). With `applied` and a pool answering 502:
+   `::error::proxies reconnected: proxy health answered 502` (AC-5).
 4. `NGINX_BOOTSTRAP=true` and `NGINX_LIVE_UPGRADE=true` with a gap longer than 20 s: exit 1 (AC-4).
 5. `NGINX_LIVE_UPGRADE=true` with answers of 502: exit 1, an HTTP failure stays fatal (AC-4).
 
