@@ -11,9 +11,18 @@
 // `ownStop` or any other shape is no evidence, and the proxy fails as before.
 //
 // This module prints nothing. The callers print only ids from their own `before` list and integer
-// codes, never the text of an entry the server sent.
+// codes, never the text of an entry the server sent, and an id only after a fixed prefix and through
+// `printable`: an id is text a legacy proxy chose, so one such as `::error::boom` would start a GitHub
+// Actions log command at the beginning of a line, and one with a line break would start a line of its own.
 
 const nocache = (url) => `${url}${url.includes("?") ? "&" : "?"}verify=${Date.now()}`;
+
+// A request that no cache answers: cache-busting query, `no-cache`, and 10 s to answer. Every request
+// of the deploy checks to the site goes through it.
+export const get = (url) => fetch(nocache(url), { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
+
+// `text` with every control character (line break, escape, DEL, ...) written as `\uXXXX`, so it stays in one line.
+export const printable = (text) => String(text).replace(/[\p{Cc}\u2028\u2029]/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, "0")}`);
 
 const isOwnStop = (entry) => entry !== null && typeof entry === "object" && typeof entry.id === "string" && entry.ownStop === true && Number.isInteger(entry.code);
 
@@ -21,7 +30,7 @@ const isOwnStop = (entry) => entry !== null && typeof entry === "object" && type
 // each proxy that left by its own stop to the code of that close; and `onlyOwnStops`, whether
 // `left` is a non-empty array of such entries and nothing else.
 export async function readPool(site) {
-  const response = await fetch(nocache(`${site}/api/proxy-clients/health`), { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
+  const response = await get(`${site}/api/proxy-clients/health`);
   if (!response.ok) throw new Error(`proxy health answered ${response.status}`);
   const answer = await response.json();
   const left = Array.isArray(answer.left) ? answer.left : [];

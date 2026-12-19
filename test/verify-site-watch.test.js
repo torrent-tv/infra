@@ -587,9 +587,9 @@ async function watchedAfterOwnStops(ids) {
 
 test("watch prints an id that is a log command only after a fixed prefix when its proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, () => watchedAfterOwnStops(COMMAND_IDS));
 
-test("watch prints an id that has a line break only after a fixed prefix when its proxy left by its own stop (applied)", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, () => watchedAfterOwnStops(LINE_BREAK_IDS));
+test("watch prints an id that has a line break only after a fixed prefix when its proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, () => watchedAfterOwnStops(LINE_BREAK_IDS));
 
-test("watch prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: pool(undefined), outcome: "outcome=applied\n", proxies: LINE_BREAK_IDS });
   assert.equal(status, 1, output);
   assert.ok(lineStarting(output, "::error::during the deployment:"), output);
@@ -600,7 +600,7 @@ test("watch prints an id that has a line break only after a fixed prefix when it
 const CHECK_COMMANDS = ["::error::disk space:"];
 
 for (const [name, ids] of [["is a log command", COMMAND_IDS], ["has a line break", LINE_BREAK_IDS]]) {
-  test(`check prints an id that ${name} only after a fixed prefix when its proxy left by its own stop (applied)`, { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+  test(`check prints an id that ${name} only after a fixed prefix when its proxy left by its own stop (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
     const { output } = await checked({ outcome: "applied", pool: pool(ids.map((id) => stopped(id))), proxies: ids });
     assert.ok(output.includes("ok: proxies reconnected"), output);
     assert.ok(output.includes("left by its own stop"), `the proxies are stated: ${output}`);
@@ -608,7 +608,7 @@ for (const [name, ids] of [["is a log command", COMMAND_IDS], ["has a line break
   });
 }
 
-test("check prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check prints an id that has a line break only after a fixed prefix when its proxy is missing (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "applied", pool: pool(undefined), proxies: LINE_BREAK_IDS });
   assert.ok(output.includes("::error::proxies reconnected: not reconnected yet:"), output);
   assert.deepEqual(foreignCommands(output, [...CHECK_COMMANDS, "::error::proxies reconnected: not reconnected yet:"]), [], output);
