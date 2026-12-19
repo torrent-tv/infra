@@ -53,11 +53,16 @@ project, relative to the first event. The scratch stack is removed after the mea
    (`git push origin <sha>:refs/heads/production`), which is the whole change since the last move: a push
    of several commits (a pull request merged by rebase, a dependency run) is one move, and so is a run whose
    predecessor never moved `production`. `isAncestor(sha, production)` makes a superseded run `stale`.
-10. Read, server `services/instance-role.js` `decideOnPeer` (torrent-tv/server): an instance that starts
-    next to a serving peer and is not older takes over from it (a graceful handover); one that starts next
-    to a standby peer serves at once, with no handover. Inference, not measured: a restart of the standby
-    slot is graceful, and a restart of the serving slot closes its tunnels, so the proxies reconnect (README
-    "Two server slots": a proxy that does not follow moves is missing for its 5 s reconnect delay).
+10. Read, server `services/instance-role.js` `decideOnPeer` (torrent-tv/server, `origin/main`): an instance that
+    starts next to a serving peer takes over from it (a graceful handover) only when
+    `compareVersions(self.version, peer.version) >= 0`, otherwise it stands by; one that starts next to a
+    standby peer serves at once, with no handover. Inference, not measured: a restart of the serving slot
+    closes its tunnels, so the proxies reconnect (README "Two server slots": a proxy that does not follow moves
+    is missing for its 5 s reconnect delay). Not measured: a real handover of two slots restarted by an
+    environment change was not run. Consequence: the standby slot normally holds the older version (a release
+    is written into it, takes over, and the previous version stays behind), so restarting it with only a new
+    environment would leave it standing by and the roles would not swap; its `image` has to be set to the
+    image the serving slot runs, which makes the versions equal.
 11. Read, how the repository reads which slot serves: `scripts/verify-site.mjs` `handover()` asks
     `GET ${SITE}/healthz` (`SITE` defaults to `https://webauth.courses`, line 55) every `RETRY_MS` (3 s, line 57)
     through nginx, keeps the latest `{ slot: body.instance.slot, state: body.instance.state }` of each slot
@@ -143,13 +148,17 @@ The slot name of a service is its name without `server-` (`server-b` is slot `b`
 nothing, a superseded run). The numbers 3 s, 10 s and 120 s are those of `verify-site.mjs` (fact 11); the script
 carries a comment naming that file, and does not import it.
 
-The two-step way, for README: pull request 1 puts the new value in the `environment` of the slot that stands
-by (`/healthz` names the slot that answers and serves; the other one stands by), after the `<<` merge, so the
-slot's own entry wins. When its deploy job has ended (the handover has swapped the roles, fact 10), pull
-request 2 moves the value into `x-server-environment` and deletes the slot's own entry: the first slot's merged
-environment does not change, the other slot, now standing by, restarts and hands over (fact 6). The README says
-why the standby slot goes first (fact 10) and shows the refusal, so a person who picked the serving slot knows
-the way out: revert, then start with the other slot.
+The two-step way, for README: pull request 1 changes the slot that stands by only (`/healthz` names the slot
+that answers and serves, and its `version`; the other one stands by): the new value in that slot's own
+`environment`, after the `<<` merge, so the slot's own entry wins, and its `image` line set to the image the
+serving slot runs, so that the versions are equal and the restarted slot takes over (fact 10: `>= 0`; with an
+older version it would stand by and no handover would happen). When its deploy job has ended (the handover has
+swapped the roles), pull request 2 moves the value into `x-server-environment` and deletes the slot's own
+entry: the merged environment of the slot that serves does not change, the other slot, now standing by,
+restarts and, at the same version, takes over (fact 6). Read from source (fact 10), not measured: a real
+handover of two slots after an environment change was not run. The README says why the standby slot goes
+first (fact 10) and shows the refusal, so a person who picked the serving slot knows the way out: revert,
+then start with the other slot.
 
 ## Risks
 
@@ -170,3 +179,9 @@ the way out: revert, then start with the other slot.
    fails (never passes) when the command does not answer.
 5. Secrets are interpolated from the host's environment, so a changed secret value recreates both slots without
    a commit that shows it; out of scope (proposal).
+6. Read, not run: with both slots at the same version, as after step 1 of the two-step way, `verify-site.mjs
+   handover` (`handoverVerdict` takes the first report whose `version` equals the pinned one) can name the slot
+   that stands by as the target and fail with "the slot running <version> stands by while the other serves",
+   depending on which slot answered `/healthz` first. This change does not edit `verify-site.mjs` (meta#522
+   changes it); whether the first step of the two-step way passes the handover wait has to be settled there
+   or by a real run.
