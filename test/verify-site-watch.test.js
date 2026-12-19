@@ -52,7 +52,8 @@ function scratchDirectory() {
 
 /**
  * The site as the script sees it. `pool` is what `/api/proxy-clients/health` answers now; `setPool`
- * changes it. `poolAnswers(n)` resolves after n more answers of the pool endpoint.
+ * changes it. `poolAnswers(n)` resolves after n more answers of the pool endpoint. The answer
+ * is `{ clients }` and, when the pool object has a `left` (any value), `left` as it is.
  */
 async function startSite({ slot = "a" } = {}) {
   let pool = { status: 200, ids: [PROXY] };
@@ -66,11 +67,11 @@ async function startSite({ slot = "a" } = {}) {
     };
     if (url.pathname === "/healthz") return send(200, "application/json", JSON.stringify({ version: "0.0.0", instance: { slot, state: "serving" } }));
     if (url.pathname === "/api/proxy-clients/health") {
-      const { status, ids } = pool;
+      const { status, ids, left } = pool;
       for (const waiter of waiters) waiter.left -= 1;
       for (const waiter of waiters.filter((entry) => entry.left === 0)) waiter.resolve();
       waiters.splice(0, waiters.length, ...waiters.filter((entry) => entry.left > 0));
-      return send(status, "application/json", JSON.stringify({ clients: ids.map((id) => ({ id })) }));
+      return send(status, "application/json", JSON.stringify({ clients: ids.map((id) => ({ id })), left }));
     }
     if (url.pathname === "/") return send(200, "text/html", '<div id="torrent"></div>');
     if (url.pathname === "/domain/webrtc-proxy.js") return send(200, "application/javascript", "export {};");
@@ -149,14 +150,15 @@ const lineStarting = (output, prefix) => output.split("\n").find((line) => line.
 /**
  * Runs `watch` against a site whose proxy list is first whole and then `broken`, ends it with SIGTERM
  * after more answers of the broken kind (after the clock moved, when `skip`) and returns its exit status and output. `outcome` is the content
- * of the `GITHUB_OUTPUT` file (null: no such file).
+ * of the `GITHUB_OUTPUT` file (null: no such file). `proxies` are the ids listed first and named in `before.json`.
  */
-async function watched({ broken, outcome = null, env = {}, slot = "a", skip = false }) {
+async function watched({ broken, outcome = null, env = {}, slot = "a", skip = false, proxies = [PROXY] }) {
   const site = await startSite({ slot });
   const dir = scratchDirectory();
   try {
+    site.setPool({ status: 200, ids: proxies });
     const before = path.join(dir, "before.json");
-    writeFileSync(before, JSON.stringify([PROXY]));
+    writeFileSync(before, JSON.stringify(proxies));
     const variables = { SITE: site.url, ...env };
     if (outcome !== null) {
       variables.GITHUB_OUTPUT = path.join(dir, "github-output");
@@ -295,17 +297,17 @@ test("watch only states an empty list when the server ran alone before the deplo
 });
 
 /**
- * Runs `check` against a site that lists no proxy (or, with `pool`, answers as given) while `before.json` names PROXY. `check` runs its
+ * Runs `check` against a site that lists no proxy (or, with `pool`, answers as given) while `before.json` names PROXY (or, with `proxies`, those ids). `check` runs its
  * checks one after the other under a 3 s deadline; the disk check cannot pass here (`/health` states no
  * disk space, so the script never reaches ghcr.io), so the exit status is not what these cases are about.
  */
-async function checked({ outcome, pool = EMPTY }) {
+async function checked({ outcome, pool = EMPTY, proxies = [PROXY] }) {
   const site = await startSite();
   const dir = scratchDirectory();
   try {
     site.setPool(pool);
     const before = path.join(dir, "before.json");
-    writeFileSync(before, JSON.stringify([PROXY]));
+    writeFileSync(before, JSON.stringify(proxies));
     const env = { SITE: site.url, VERIFY_DEADLINE_MS: "3000" };
     if (outcome !== null) env.DEPLOY_OUTCOME = outcome;
     return await start(dir, ["check", before], env).done;
@@ -399,4 +401,166 @@ test("verify-site.mjs and the deploy.mjs header state the rule", () => {
   for (const file of ["scripts/verify-site.mjs", "scripts/deploy.mjs"]) {
     assert.ok(flat(sourceOf(file)).includes("applied nothing"), `${file} says that a deployment that applied nothing is not failed`);
   }
+});
+
+/*
+ * A proxy that stopped itself (torrent-tv/meta#522, openspec change `deploy-checks-excuse-a-proxy-that-stopped`:
+ * AC-7 to AC-12). The server states how a tunnel closed in `left: [{ id, code, ownStop }]` of the pool answer;
+ * the stub answers `left` as the pool object holds it. AC-9 is the cases above, unchanged, and the two guards below.
+ */
+
+/** A `left` entry the server states for a proxy that closed its tunnel by its own stop. */
+const stopped = (id = PROXY, code = 1000) => ({ id, code, ownStop: true });
+/** A pool answer with `ids` listed and `left` stated. */
+const pool = (left, ids = []) => ({ status: 200, ids, left });
+
+const lineIncluding = (output, text) => output.split("\n").find((line) => line.includes(text));
+
+test("watch does not fail on an empty list when the proxy left by its own stop (applied)", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: pool([stopped()]), outcome: "outcome=applied\n" });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::error::"), undefined, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line, `a plain line states what the watcher saw: ${output}`);
+  assert.ok(line.includes(`${PROXY} left by its own stop (code 1000), missing from`), line);
+});
+
+test("watch states the proxy that left by its own stop while another proxy is listed", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: pool([stopped(PROXY, 1011)], ["proxy-2"]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::error::"), undefined, output);
+  const line = lineIncluding(output, "during the deployment:");
+  assert.ok(line?.includes(`${PROXY} left by its own stop (code 1011), missing from`), output);
+  assert.equal(line.includes("proxy-2"), false, `a proxy that stayed listed is not named: ${line}`);
+});
+
+test("watch states every proxy that left by its own stop when the list is empty (applied)", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: pool([stopped(PROXY, 1000), stopped("proxy-2", 1011)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::error::"), undefined, output);
+  const line = lineStarting(output, "during the deployment:");
+  assert.ok(line?.includes(`${PROXY} left by its own stop (code 1000), missing from`), output);
+  assert.ok(line.includes("proxy-2 left by its own stop (code 1011), missing from"), output);
+});
+
+test("watch states and does not fail on a proxy missing from a non-empty list when it has no evidence (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: pool(undefined, ["proxy-2"]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 0, output);
+  assert.equal(lineStarting(output, "::error::"), undefined, output);
+  assert.ok(lineIncluding(output, "during the deployment:")?.includes(`${PROXY} missing from`), output);
+});
+
+/** What a `left` that gives no evidence of an own stop of PROXY can hold. */
+const NO_EVIDENCE = [
+  ["left is absent (an old server)", undefined],
+  ["left holds code 1006 with ownStop false", [{ id: PROXY, code: 1006, ownStop: false }]],
+  ["left holds code 1012 with ownStop false", [{ id: PROXY, code: 1012, ownStop: false }]],
+  ["ownStop is the string true", [{ id: PROXY, code: 1000, ownStop: "true" }]],
+  ["ownStop is the number 1", [{ id: PROXY, code: 1000, ownStop: 1 }]],
+  ["ownStop is missing from the entry", [{ id: PROXY, code: 1000 }]],
+  ["left names another proxy", [stopped("proxy-2")]],
+  ["left is empty", []],
+  ["left is a string", "proxy-1"],
+  ["left is null", null],
+  ["left is an object keyed by id", { [PROXY]: { code: 1000, ownStop: true } }],
+  ["the code of the own stop is a string", [{ id: PROXY, code: "1000", ownStop: true }]],
+  ["the code of the own stop is not an integer", [{ id: PROXY, code: 1000.5, ownStop: true }]],
+  ["the code of the own stop is missing", [{ id: PROXY, ownStop: true }]],
+];
+for (const [name, left] of NO_EVIDENCE) {
+  test(`watch fails on an empty list and names the missing proxy when ${name} (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { status, output } = await watched({ broken: pool(left), outcome: "outcome=applied\n" });
+    assert.equal(status, 1, output);
+    const line = lineStarting(output, "::error::during the deployment:");
+    assert.ok(line, `an error line states what the watcher saw: ${output}`);
+    assert.match(line, /\b[1-9]\d* empty\b/, line);
+    assert.ok(line.includes(`${PROXY} missing from`), line);
+    assert.equal(line.includes("left by its own stop"), false, line);
+  });
+}
+
+test("watch names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { todo: "AC-8", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: pool([stopped(PROXY)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 1, output);
+  const line = lineStarting(output, "::error::during the deployment:");
+  assert.ok(line, output);
+  assert.match(line, /\b[1-9]\d* empty\b/, line);
+  assert.ok(line.includes("proxy-2 missing from"), line);
+  assert.equal(line.includes(`${PROXY} missing from`), false, `the proxy with evidence is not named as missing: ${line}`);
+  assert.ok(line.includes(`${PROXY} left by its own stop (code 1000)`), `the proxy with evidence is stated as such: ${line}`);
+});
+
+test("watch fails on a failed answer that carries a left entry of an own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { status, output } = await watched({ broken: { status: 502, ids: [], left: [stopped()] }, outcome: "outcome=applied\n" });
+  assert.equal(status, 1, output);
+  const line = lineStarting(output, "::error::during the deployment:");
+  assert.ok(line, output);
+  assert.match(line, /\b[1-9]\d* failed\b/, line);
+});
+
+test("proxies prints the listed ids as a JSON array when the answer states left", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const site = await startSite();
+  try {
+    site.setPool({ status: 200, ids: [PROXY, "proxy-2"], left: [stopped("proxy-3")] });
+    const { status, output } = await start(scratchDirectory(), ["proxies"], { SITE: site.url }).done;
+    assert.equal(status, 0, output);
+    assert.equal(output, `["${PROXY}","proxy-2"]\n`);
+  } finally {
+    await site.close();
+  }
+});
+
+test("check passes when the proxy left by its own stop and says so (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await checked({ outcome: "applied", pool: pool([stopped()]) });
+  assert.ok(output.includes("ok: proxies reconnected"), output);
+  assert.equal(output.includes("::error::proxies reconnected"), false, output);
+  const line = lineIncluding(output, "left by its own stop");
+  assert.ok(line?.includes(PROXY), `a line names the proxy that left by its own stop: ${output}`);
+});
+
+test("check passes when one proxy is listed and the other left by its own stop (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await checked({ outcome: "applied", pool: pool([stopped()], ["proxy-2"]), proxies: [PROXY, "proxy-2"] });
+  assert.ok(output.includes("ok: proxies reconnected"), output);
+  assert.equal(output.includes("::error::proxies reconnected"), false, output);
+  assert.ok(lineIncluding(output, "left by its own stop")?.includes(PROXY), output);
+});
+
+test("check names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await checked({ outcome: "applied", pool: pool([stopped()]), proxies: [PROXY, "proxy-2"] });
+  assert.ok(output.includes("::error::proxies reconnected: not reconnected yet: proxy-2\n"), output);
+  assert.equal(output.includes("ok: proxies reconnected"), false, output);
+});
+
+const NO_EVIDENCE_FOR_CHECK = ["left is absent (an old server)", "left holds code 1006 with ownStop false", "ownStop is the string true", "left names another proxy"];
+for (const [name, left] of NO_EVIDENCE.filter(([title]) => NO_EVIDENCE_FOR_CHECK.includes(title))) {
+  test(`check fails on a proxy that is not listed again when ${name} (applied)`, { timeout: CASE_TIMEOUT_MS }, async () => {
+    const { output } = await checked({ outcome: "applied", pool: pool(left) });
+    assert.ok(output.includes(`::error::proxies reconnected: not reconnected yet: ${PROXY}`), output);
+    assert.equal(output.includes("ok: proxies reconnected"), false, output);
+  });
+}
+
+test("check fails on a proxy that is not listed again while another proxy is listed (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
+  const { output } = await checked({ outcome: "applied", pool: pool(undefined, ["proxy-2"]), proxies: [PROXY, "proxy-2"] });
+  assert.ok(output.includes(`::error::proxies reconnected: not reconnected yet: ${PROXY}\n`), output);
+  assert.equal(output.includes("ok: proxies reconnected"), false, output);
+});
+
+test("watch prints no text of a left entry", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+  const hostile = { id: "x\n::error::injected", code: "1000\n::error::", ownStop: true };
+  const hostileWithCode = { id: "y\n::error::injected", code: 1000, ownStop: true };
+  const { output } = await watched({ broken: pool([stopped(), hostile, hostileWithCode]), outcome: "outcome=applied\n" });
+  assert.ok(output.includes(`${PROXY} left by its own stop (code 1000)`), `the entry of a proxy of the before list is stated: ${output}`);
+  assert.equal(lineStarting(output, "::error::injected"), undefined, output);
+  assert.equal(output.includes("injected"), false, `an id that is not in the before list is not printed at all: ${output}`);
+});
+
+test("watch ignores a left entry whose code is not an integer and prints none of it", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+  const hostile = { id: "proxy-2", code: "1000\n::error::injected", ownStop: true };
+  const { status, output } = await watched({ broken: pool([stopped(), hostile]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
+  assert.equal(status, 1, output);
+  assert.ok(lineStarting(output, "::error::during the deployment:")?.includes("proxy-2 missing from"), output);
+  assert.ok(output.includes(`${PROXY} left by its own stop (code 1000)`), output);
+  assert.equal(lineStarting(output, "::error::injected"), undefined, output);
+  assert.equal(output.includes("injected"), false, output);
 });
