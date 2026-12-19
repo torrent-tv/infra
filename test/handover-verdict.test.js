@@ -4,8 +4,8 @@
  * With both slots at the pinned version, as after step 1 of the two-step way in the README, the
  * verdict must not depend on which slot answered `/healthz` first, that is, on the order of the Map.
  *
- * Pure function: no network, no files. The cases marked `todo` fail until task 1.8a is done; the
- * others pin the verdicts that stay as they are and pass today.
+ * Pure function: no network, no files. The first case is the one that failed before task 1.8a; the
+ * others pin the verdicts that stay as they are.
  */
 
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ test("both slots run the version, one serves and one stands by: done, whichever 
   }
 });
 
-// Passes today: the first report stands by, so is the verdict, whichever the order.
+// The same verdict before and after task 1.8a: the first report stands by, so is the verdict, whichever the order.
 test("both slots run the version and both stand by: standby", () => {
   assert.equal(verdictOf([["server-a", VERSION, "standby"], ["server-b", VERSION, "standby"]]), "standby");
   assert.equal(verdictOf([["server-b", VERSION, "standby"], ["server-a", VERSION, "standby"]]), "standby");
