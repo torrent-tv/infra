@@ -18,23 +18,27 @@
 // deadline applies only to the new version not appearing at all. It fails at
 // once when the new version's slot stands by while the other one serves.
 //
-// `watch` asks for the list of proxies again and again, each request as soon
-// as the previous one is answered, for as long as the deployment runs, and on
-// SIGTERM states what a page connecting at those moments found: answers that
-// failed, lists that were empty while proxies had been connected before, and
-// how often each of those proxies was missing. The server runs in two slots and
-// hands over at a release (torrent-tv/meta#94), so failed answers fail the
-// deployment except during the one-time nginx bootstrap. An empty list fails
-// unless nginx is being bootstrapped or its helper image is changing and the
-// observed gap stays within the measured allowance. A server that ran alone before the deployment cannot hand over,
-// and then the result is only stated. The result is also only stated when the
-// outcome of deploy.mjs is `stale` or `unchanged`, the cases where doco-cd
-// applied nothing: `unchanged` is doco-cd skipping the deployment, which also
-// covers its poll applying the commit first and a re-run of a deployment that
-// applied before, and for those the watcher still compares and reports the
-// missing proxies but does not fail, and `check` skips `proxies reconnected`. During an nginx binary upgrade, old proxy
-// WebSockets reconnect after the old workers drain; only this proxy-list gap
-// may use the allowance. HTTP failures during routine upgrades stay fatal.
+// A missing proxy does not fail the deployment (torrent-tv/meta#522): the deployment does not change the
+// proxies, a proxy reconnects 5 s after any drop, and one that stops itself is away for 202 s to 489 s
+// (35 stops measured in meta#522). `watch` and `check` state a missing proxy or an empty list as a plain
+// line and pass. A failed answer of the pool (a status that is not 2xx, no answer within 10 s, a body
+// that is not JSON, a body without `clients`; `proxy-pool.mjs`) still fails: the server runs in two
+// slots and hands over at a release (torrent-tv/meta#94), nginx retries the other slot on 503, so a
+// failed answer means no slot answered.
+//
+// `watch` asks for the list of proxies again and again, each request as soon as the previous one is
+// answered, for as long as the deployment runs, and on SIGTERM states what a page connecting at those
+// moments found: answers that failed, lists that were empty while proxies had been connected before,
+// and how often each of those proxies was missing. Failed answers fail the deployment except during the
+// one-time nginx bootstrap, when the observed gap stays within the measured allowance. A server that ran
+// alone before the deployment cannot hand over, and then the result is only stated. The result is also
+// only stated when the outcome of deploy.mjs is `stale` or `unchanged`, the cases where doco-cd
+// applied nothing: `unchanged` is doco-cd skipping the deployment, which also covers its poll applying
+// the commit first and a re-run of a deployment that applied before, and for those the watcher still
+// compares and reports the missing proxies but does not fail, and `check` skips `proxies reconnected`.
+//
+// Only ids from the `before` list are printed, never text the server sent, and an id only after a
+// fixed prefix and with its control characters written out (`printable` of `proxy-pool.mjs`).
 //
 // `check` reads the expected server version from docker-compose.yml and the expected
 // nginx revision from nginx/revision.common, and verifies on the live sites:
@@ -42,15 +46,17 @@
 //   2. /env.js (cache-busted, no-cache) reports the expected server version;
 //   3. /_infra/revision equals the revision of this commit (nginx accepted it);
 //   4. wss://webauth.courses/ws/browser-signal opens and stays open;
-//   5. every proxy connected before is listed again within 120 s, unless doco-cd
-//      applied nothing (outcome `stale` or `unchanged`), when it is skipped
-//      and says so, without asking the pool (the workflow does not run `check` for `stale`);
+//   5. the pool is read once; the proxies connected before that are not listed are stated and
+//      do not fail; a failed read is retried until DEADLINE_MS and then fails; when doco-cd
+//      applied nothing (outcome `stale` or `unchanged`) the item is skipped and says so,
+//      without asking the pool (the workflow does not run `check` for `stale`);
 //   6. the droplet has room for the next server image (see `disk` below).
 // It retries each check until DEADLINE_MS, so a container that is still starting
 // is waited for, and it writes the time each check took into the job summary.
 import { appendFileSync, readFileSync } from "node:fs";
 
 import { handoverVerdict } from "./handover-verdict.mjs";
+import { get, printable, readPool } from "./proxy-pool.mjs";
 
 const SITE = process.env.SITE ?? "https://webauth.courses";
 const DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 120_000);
@@ -79,14 +85,8 @@ function outcome() {
 const nothingApplied = () => ["stale", "unchanged"].includes(outcome());
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const nocache = (url) => `${url}${url.includes("?") ? "&" : "?"}verify=${Date.now()}`;
-const get = (url) => fetch(nocache(url), { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
 
-async function proxies() {
-  const response = await get(`${SITE}/api/proxy-clients/health`);
-  if (!response.ok) throw new Error(`proxy health answered ${response.status}`);
-  return (await response.json()).clients.map((client) => client.id);
-}
+const proxies = async () => (await readPool(SITE)).ids;
 
 function holdWebSocket(url) {
   return new Promise((resolve, reject) => {
@@ -187,6 +187,8 @@ const expectedRevision = () => {
   return match[1];
 };
 
+let proxyLine = null;
+
 const checks = (before) => [
   ["static files", async () => {
     const index = await get(`${SITE}/`);
@@ -206,9 +208,13 @@ const checks = (before) => [
   ["signalling WebSocket", () => holdWebSocket(`${SITE.replace(/^http/, "ws")}/ws/browser-signal`)],
   ["proxies reconnected", async () => {
     if (nothingApplied()) return console.log("doco-cd applied nothing, so proxies are not compared");
-    const now = new Set(await proxies());
-    const missing = before.filter((id) => !now.has(id));
-    if (missing.length) throw new Error(`not reconnected yet: ${missing.join(", ")}`);
+    const { ids } = await readPool(SITE);
+    const missing = before.filter((id) => !ids.includes(id));
+    const line = missing.length
+      ? `proxies reconnected: not listed now, which does not fail the deployment: ${missing.map(printable).join(", ")}`
+      : "proxies reconnected: every proxy connected before is listed";
+    console.log(line);
+    proxyLine = line;
   }],
   ["disk space", async () => console.log(`disk: ${await diskSpace()}`)],
 ];
@@ -237,13 +243,12 @@ async function check(before) {
     }
   }
   const table = ["| Check | Passed after |", "|---|---|", ...rows.map(([name, time]) => `| ${name} | ${time} |`)].join("\n");
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Site after deployment\n\n${table}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Site after deployment\n\n${table}\n${proxyLine ? `\n${proxyLine}\n` : ""}`);
   console.log(table);
 }
 
 async function watch(before) {
   const nginxBootstrap = process.env.NGINX_BOOTSTRAP === "true";
-  const nginxUpgrade = process.env.NGINX_LIVE_UPGRADE === "true";
   let strict = false;
   try {
     const { instance } = await (await get(`${SITE}/healthz`)).json();
@@ -254,20 +259,13 @@ async function watch(before) {
   let stopping = false;
   process.on("SIGTERM", () => { stopping = true; });
   const started = Date.now();
-  const samples = { total: 0, failed: 0, empty: 0, firstProblem: null, firstAt: null, lastAt: null, firstEmptyAt: null, lastEmptyAt: null };
+  const samples = { total: 0, failed: 0, empty: 0, firstProblem: null, firstAt: null, lastAt: null };
   const missing = new Map(before.map((id) => [id, 0]));
   while (!stopping) {
     samples.total += 1;
     try {
-      const now = new Set(await proxies());
-      if (now.size === 0 && before.length > 0) {
-        samples.empty += 1;
-        samples.firstProblem ??= `${((Date.now() - started) / 1000).toFixed(1)} s: empty list`;
-        samples.firstAt ??= Date.now();
-        samples.lastAt = Date.now();
-        samples.firstEmptyAt ??= Date.now();
-        samples.lastEmptyAt = Date.now();
-      }
+      const now = new Set((await readPool(SITE)).ids);
+      if (now.size === 0 && before.length > 0) samples.empty += 1;
       for (const id of before) if (!now.has(id)) missing.set(id, missing.get(id) + 1);
     } catch (error) {
       samples.failed += 1;
@@ -277,23 +275,22 @@ async function watch(before) {
     }
   }
   const idle = nothingApplied();
-  const absent = [...missing].filter(([, count]) => count > 0).map(([id, count]) => `${id} missing from ${count}`);
-  const problems = samples.failed > 0 || samples.empty > 0;
+  const absent = [...missing.keys()].filter((id) => missing.get(id) > 0).map((id) => `${printable(id)} missing from ${missing.get(id)}`);
+  const problems = samples.failed > 0;
   const text = [
     `${samples.total} answers in ${((Date.now() - started) / 1000).toFixed(1)} s: ${samples.failed} failed, ${samples.empty} empty`,
     absent.length ? `proxies missing at times: ${absent.join(", ")}` : "every proxy connected before was listed every time",
+    samples.empty > 0 || absent.length ? "a missing proxy does not fail the deployment" : null,
     samples.firstProblem ? `first problem at ${samples.firstProblem}` : null,
     samples.firstAt === null ? null : `problems over ${((samples.lastAt - samples.firstAt) / 1000).toFixed(1)} s`,
     strict ? null : "the server ran alone before the deployment, so this is not a failure",
     strict && idle && problems ? "doco-cd applied nothing, so this is not a failure" : null,
     strict && nginxBootstrap && problems ? `initial nginx setup allows at most ${NGINX_RECONNECT_MS / 1000} s for the container restart and proxy reconnection` : null,
-    strict && !nginxBootstrap && nginxUpgrade && samples.empty > 0 ? `nginx upgrade allows at most ${NGINX_RECONNECT_MS / 1000} s for proxy reconnection` : null
   ].filter(Boolean).join("; ");
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### What a connecting page found during the deployment\n\n${text}\n`);
   const problemSpan = samples.firstAt === null ? 0 : samples.lastAt - samples.firstAt;
   const bootstrapWithinAllowance = nginxBootstrap && problems && problemSpan <= NGINX_RECONNECT_MS;
-  const reconnectWithinAllowance = nginxUpgrade && samples.firstEmptyAt !== null && samples.lastEmptyAt - samples.firstEmptyAt <= NGINX_RECONNECT_MS;
-  if (strict && !idle && !bootstrapWithinAllowance && (samples.failed > 0 || (samples.empty > 0 && !reconnectWithinAllowance))) {
+  if (strict && !idle && !bootstrapWithinAllowance && samples.failed > 0) {
     console.log(`::error::during the deployment: ${text}`);
     process.exitCode = 1;
   } else if (strict && problems) {

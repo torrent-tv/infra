@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.102
+
+### Patch Changes
+
+- Archive the OpenSpec change missing-proxies-never-fail-deploy.
+
 ## 0.0.101
 
 ### Patch Changes
@@ -18,6 +24,12 @@
 
 - Run server 0.68.3 in server-a.
 
+## 0.0.98
+
+### Patch Changes
+
+- A missing proxy no longer fails the deployment: the deploy checks state an empty proxy list and each missing proxy and pass. A failed answer of the proxy list still fails.
+
 ## 0.0.97
 
 ### Patch Changes
@@ -29,6 +41,18 @@
 ### Patch Changes
 
 - Run server 0.68.1 in server-a.
+
+## 0.0.95
+
+### Patch Changes
+
+- The OpenSpec change for the proxy that stopped is archived.
+
+## 0.0.94
+
+### Patch Changes
+
+- The deploy checks no longer fail when a proxy is missing because it left by its own stop, as the server states in the proxy list. A proxy that is missing without that statement still fails them.
 
 ## 0.0.93
 

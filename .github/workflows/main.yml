@@ -287,6 +287,12 @@ jobs:
       - name: The deploy watcher states and does not fail when nothing was applied
         if: matrix.head
         run: node --test test/verify-site-watch.test.js
+      - name: The deploy checks read the pool once and fail on a failed answer
+        if: matrix.head
+        run: node --test test/proxy-pool.test.js
+      - name: The page check reports an empty pool and fails on a failed answer
+        if: matrix.head
+        run: node --test test/verify-page.test.js
       - name: Pull request adds a changeset
         if: github.event_name == 'pull_request' && matrix.head
         run: npx --no-install changeset status --since=origin/main
@@ -596,14 +602,14 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
           API_SECRET: ${{ secrets.DEPLOY_API_SECRET }}
           NGINX_BOOTSTRAP: ${{ steps.nginx.outputs.bootstrap }}
-          NGINX_LIVE_UPGRADE: ${{ steps.nginx.outputs.upgrade }}
         # While the deployment is applied, the watcher asks for the list of
-        # proxies as a connecting page would; with two server slots a failed
-        # answer or an empty list fails the job, but only when something was
+        # proxies as a connecting page would. A missing proxy does not fail the
+        # deployment: an empty list and each missing proxy are stated. With two
+        # server slots a failed answer fails the job, but only when something was
         # applied: when `deploy.mjs` reports `stale` or `unchanged` (doco-cd
         # applied nothing in this run; `unchanged` also covers a skip after its
         # poll or an earlier attempt applied) it only states what it saw
-        # (verify-site.mjs, torrent-tv/meta#94, #521).
+        # (verify-site.mjs, torrent-tv/meta#94, #521, #522).
         # doco-cd reports done once the new slot runs, but the server's handover
         # ends later — after 610 s once (torrent-tv/meta#140) — so the watcher
         # also covers the wait for that handover to end.
@@ -628,7 +634,9 @@ jobs:
         run: node scripts/verify-site.mjs check "$RUNNER_TEMP/proxies-before.json"
 
       - name: Page after the deployment
-        # `stale` and `unchanged`: doco-cd applied nothing in this run, and the check needs a listed proxy.
+        # `stale` and `unchanged`: doco-cd applied nothing in this run, and a failed pool answer would fail the check.
+        # A missing proxy does not fail the deployment: when no proxy is listed, the script states that the page
+        # was not checked and passes; a failed pool answer fails (verify-page.mjs, torrent-tv/meta#522).
         if: steps.configured.outputs.on == 'true' && steps.deploy.outputs.outcome != 'stale' && steps.deploy.outputs.outcome != 'unchanged'
         run: |
           # This job runs no `npm ci`, so the exact version is named here (Security rule 6). 1.65.0 is

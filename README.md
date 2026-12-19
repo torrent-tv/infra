@@ -147,17 +147,21 @@ compose file is applied from there); doco-cd keeps its data in
 5. CI follows the deployment run until doco-cd reports it, then checks the site
    from outside: static files, `/env.js` reports the pinned server version,
    `/_infra/revision` equals the committed revision (nginx accepted the new
-   configuration on SIGHUP), the signalling WebSocket opens, every proxy connected
-   before is back, the droplet has room for the next server image (see
+   configuration on SIGHUP), the signalling WebSocket opens, the proxies connected
+   before are listed or stated, the droplet has room for the next server image (see
    [Disk space](#disk-space)); and a headless browser checks the page lists proxies
-   and shows the file picker. No torrent is involved. When `deploy.mjs` reports
+   and shows the file picker (not while the pool lists no proxy). No torrent is involved. When `deploy.mjs` reports
    `stale` (`production` already went past this commit), only the watcher runs
    and it states what it saw; the site and page checks do not run. When it
    reports `unchanged` (doco-cd skipped the deployment the webhook asked for,
    because its poll applied the commit first or an earlier attempt of this run
    applied it), doco-cd applied nothing in this run: the watcher states
    what it saw and does not fail, `proxies reconnected` is skipped and says so,
-   the other site checks run, and the page check does not, as it needs a listed proxy.
+   the other site checks run, and the page check does not, because a failed pool
+   answer, when the page found no proxy, would fail it.
+   A missing proxy does not fail the deployment: the checks state it. A failed
+   answer of `/api/proxy-clients/health` still fails (except where nothing was
+   applied, solo, or within the 20 s of the nginx bootstrap).
 
 ### Versions and releases
 
@@ -231,11 +235,13 @@ The standby slot is one idle process, about 80 MB. A proxy older than 2.91.0 doe
 not follow moves: it is reconnected when the old instance closes its tunnel, and
 is missing from the list for its 5 s reconnect delay. `GET /healthz` names the
 slot and its state (`serving`, `standby`, …). During every deployment CI asks
-for the list of proxies as a connecting page would (`verify-site.mjs watch`); a
-failed answer or an empty list fails the job, unless `deploy.mjs` reports
-`stale` or `unchanged`, where doco-cd applied nothing in this run: then the
-watcher states what it saw and the job does not fail (`unchanged` includes a
-skip after an earlier attempt applied, which is not checked for proxies). The nginx image digest is applied
+for the list of proxies as a connecting page would (`verify-site.mjs watch`):
+a missing proxy does not fail the deployment: the watcher states an empty list
+and each proxy that is missing. A failed answer of `/api/proxy-clients/health`
+still fails the job, unless `deploy.mjs` reports `stale` or `unchanged`, where
+doco-cd applied nothing in this run: then the watcher states what it saw and the
+job does not fail (`unchanged` includes a skip after an earlier attempt applied,
+which is not checked for proxies). The nginx image digest is applied
 by the one-shot `nginx-upgrade` service: it replaces the executable in the
 running nginx container using nginx's live binary upgrade, while that
 container keeps the port 80 listener. The first deployment installs the
@@ -243,8 +249,7 @@ supervisor by recreating nginx once; it uses the established 1 s stop window.
 The daily digest updater changes the helper's image and leaves the running
 nginx image pinned. The first setup permits at most 20 seconds for the one-time
 container restart. After setup, the deployment watcher fails on HTTP errors
-and on proxy lists that remain empty beyond the measured reconnect window
-during an image upgrade (torrent-tv/meta#236).
+(torrent-tv/meta#236).
 
 doco-cd reports a deployment done as soon as the new slot's container runs; the
 handover ends later, when the last proxy that follows moves has reached the new
