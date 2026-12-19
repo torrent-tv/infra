@@ -210,3 +210,23 @@ Not covered, with the reason:
    Run time: 21 s against the throw-away implementation (measured), 8 s without the script.
 5. Exit: `bash scripts/check.sh all`, `bash scripts/check.sh workflow-selftest` and
    `node --test test/check-slot-change.test.js` (task 1.3 puts the last one into job `checks`).
+
+### 2.5 Test plan for AC-14 (handover verdict with both slots at one version)
+
+File `test/handover-verdict.test.js` (`node --test`, pure function, no network). Risk, medium: after step 1 of
+the two-step way both slots run the pinned version, and the first-found report would fail a correct
+deployment with "the slot running <version> stands by" depending on which slot answered first (design.md,
+Risks 6). Cases:
+
+1. Both slots run `version`, one serves and one stands by, each slot as the serving one, both Map orders:
+   `done` (marked `todo` AC-14; fails today with `standby` when the standing-by slot is first).
+2. Both run `version` and both stand by: `standby`; one serves and the other is `starting`: `under-way`.
+3. Unchanged verdicts, no `todo` (pass today): the other slot runs an older version and the target serves
+   (`done`, both orders) or stands by (`standby`); each of the four handover states in either slot:
+   `under-way`; a state that is neither serving nor standing by: `under-way`; no slot at `version`: `absent`;
+   one slot reported: `unseen`; the `text` line.
+4. Mutation (test writer only, throw-away fix and mutants outside the worktree): 20 mutants of
+   `handover-verdict.mjs` (first report kept, standby preferred, no fallback, each verdict check dropped,
+   each handover state removed, `text` changed, others); 19 killed, 1 survives and is equivalent (the
+   fallback among reports that all stand by takes the last instead of the first: the verdict is `standby`
+   either way). Of the 10 cases, 1 fails before task 1.8a and 9 pass today.
