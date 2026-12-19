@@ -11,10 +11,10 @@ const UNDER_WAY = new Set(["starting", "taking-over", "handing-over", "draining"
  * @param {string[]} slots - Every slot that must have reported.
  * @param {string} version - The version that must serve.
  * @returns {{ verdict: "done" | "under-way" | "absent" | "standby" | "unseen", text: string }}
- *   done      — the slot running `version` serves and no slot is in the middle of a handover;
+ *   done      — a slot running `version` serves and no slot is in the middle of a handover;
  *   under-way — some slot is starting, taking over, handing over or draining;
  *   absent    — no slot has reported `version` yet;
- *   standby   — the slot running `version` stands by and nothing is under way;
+ *   standby   — every slot running `version` stands by and nothing is under way;
  *   unseen    — not every slot has reported yet.
  */
 export function handoverVerdict(reports, slots, version) {
@@ -22,7 +22,10 @@ export function handoverVerdict(reports, slots, version) {
     const report = reports.get(slot);
     return report ? `${slot}=${report.version} ${report.state}` : `${slot}=?`;
   }).join(", ");
-  const target = [...reports.values()].find((report) => report.version === version);
+  // Both slots can run `version` (README, "Changing the servers' environment"): the target is then the
+  // one that is not standing by, so the verdict does not depend on which slot answered first.
+  const running = [...reports.values()].filter((report) => report.version === version);
+  const target = running.find((report) => report.state !== "standby") ?? running[0];
   if (!target) return { verdict: "absent", text };
   if ([...reports.values()].some((report) => UNDER_WAY.has(report.state))) return { verdict: "under-way", text };
   if (target.state === "standby") return { verdict: "standby", text };

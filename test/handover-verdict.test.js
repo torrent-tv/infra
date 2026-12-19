@@ -24,7 +24,7 @@ const verdictOf = (rows) => handoverVerdict(reportsOf(rows), SLOTS, VERSION).ver
 
 // AC-14: both slots run `version`.
 
-test("both slots run the version, one serves and one stands by: done, whichever slot is first", { todo: "AC-14" }, () => {
+test("both slots run the version, one serves and one stands by: done, whichever slot is first", () => {
   for (const serving of SLOTS) {
     for (const order of [SLOTS, [...SLOTS].reverse()]) {
       const rows = order.map((slot) => [slot, VERSION, slot === serving ? "serving" : "standby"]);

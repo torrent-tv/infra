@@ -256,7 +256,8 @@ for the handover itself (`verify-site.mjs handover`): it reads each slot's
 no slot is starting, taking over, handing over or draining. The watcher runs
 until then. There is no deadline while a handover is under way; the 120 s
 deadline applies only to the new version not appearing at all, and the job
-fails at once if that slot stands by while the other serves. The time it took
+fails at once if that slot stands by while the other serves (when both slots
+run that version, the one that does not stand by is the one read). The time it took
 goes into the job summary.
 
 A configuration change reloads nginx without recreating it: doco-cd updates the
