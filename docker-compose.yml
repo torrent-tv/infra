@@ -25,6 +25,10 @@ volumes:
 # the volume of the page, where every start writes its own release and the
 # serving one points `current` at it. A standby slot costs one idle process,
 # about 80 MB on the droplet.
+#
+# A change of `x-server` or of `x-server-environment` below reaches both slots, and doco-cd then
+# recreates both at once (torrent-tv/meta#523). CI refuses it; change the environment in two
+# pull requests, the slot that stands by first (README, "Changing the servers' environment").
 x-server: &server
   restart: unless-stopped
   expose:

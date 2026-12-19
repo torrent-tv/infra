@@ -32,6 +32,12 @@ Encrypt limits that bound it) and the cost of relaying through a droplet:
   the same commit; CI refuses it otherwise, and the deployment checks that
   `/_infra/revision` serves the new number (an invalid configuration is kept
   out by nginx itself, so that check is what catches it).
+- **A deployment changes at most one server slot.** doco-cd recreates every changed
+  service at once, so a change of `x-server-environment` or `x-server` stops both
+  servers (the outage of 2026-12-16, torrent-tv/meta#523). CI refuses a change of both
+  slots, and the deploy job refuses a move whose changed slot is the one that serves;
+  an environment change goes out as two pull requests, the slot that stands by first
+  ([`README.md`](README.md#changing-the-servers-environment)).
 
 ## Deploy path
 
@@ -41,7 +47,8 @@ the release are shared by every repository and are written once, in
 names `"torrent-tv-infra"`. After `version`, the
 checks are: commit headers, branch name, workflows, exact dependency versions,
 image digests, `docker compose config`, `nginx -t` in the pinned nginx image,
-nginx's live executable upgrade, and the nginx revision (`scripts/check.sh`); a pull request also gets `copies`,
+nginx's live executable upgrade, the nginx revision and `slot-change` (a change of both server slots is
+refused; `scripts/check.sh`); a pull request also gets `copies`,
 `changeset-format` and `changesets-selftest` of that script; every commit also gets
 `workflow-pins` (every action, image, Node version and npm or docker install in a workflow is an exact
 version), `workflow-tokens` (the dependency job `update` gives no token to package code, and each job
@@ -53,7 +60,8 @@ workflows with the yq that `yq-install` installs at `YQ_VERSION`, its SHA-256 ch
 it prepares), `workflow-refs` (the checkouts of the dependency job `update` are at `main`, so a run
 queued behind another starts from the tip of `main`), `workflow-selftest` (all four on bad input);
 `publish` tags and releases each version.
-The serial `deploy` job then moves `production` to the checked commit (never
+The serial `deploy` job then checks the move with `scripts/check-slot-change.mjs --serving`
+(it also refuses a changed slot that serves, read from `/healthz`), moves `production` to the checked commit (never
 backwards, never forced), asks doco-cd to apply it through a signed webhook,
 follows the run and the server handover, and checks the site and the page from
 outside. CI has no login to the host except the one restricted command in the
