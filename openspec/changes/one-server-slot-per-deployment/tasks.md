@@ -1,6 +1,6 @@
 # Tasks: A deployment changes at most one server slot
 
-Parent: torrent-tv/meta#523. Branch `fix/ttv-523-env-change-one-slot`. Acceptance criteria (AC-1 to AC-13)
+Parent: torrent-tv/meta#523. Branch `fix/ttv-523-env-change-one-slot`. Acceptance criteria (AC-1 to AC-14)
 are those of the issue body.
 
 ## 1. Code
@@ -35,6 +35,9 @@ are those of the issue body.
 - [ ] 1.7 `docker-compose.yml`: a comment above `x-server-environment` (and `x-server`) that a change there
       reaches both slots and the README section to follow. A comment does not change a hash (fact 2).
 - [ ] 1.8 A changeset for `"torrent-tv-infra"` (patch, `.changeset/`, lower-case file name).
+- [ ] 1.8a `scripts/handover-verdict.mjs`: when several reports run the pinned `version` (both slots at the same
+      version after step 1 of the two-step way), the target is a report whose state is not `standby`, else the first;
+      the other verdicts are unchanged (AC-14). `verify-site.mjs` is not edited.
 - [ ] 1.9 Remove the `todo` markers of the tests in the commit that makes them pass.
 
 ## 2. Test plan
