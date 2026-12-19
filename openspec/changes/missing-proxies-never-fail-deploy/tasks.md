@@ -6,10 +6,10 @@ Line numbers are those of `2862d25`.
 
 ## 1. Code
 
-- [ ] 1.1 `scripts/proxy-pool.mjs` (header :1-16 rewritten): remove `isOwnStop`, `ownStops`, `onlyOwnStops`, `unexplained`,
+- [x] 1.1 `scripts/proxy-pool.mjs` (header :1-16 rewritten): remove `isOwnStop`, `ownStops`, `onlyOwnStops`, `unexplained`,
       `stoppedAlone` and the `left` parsing. Keep `get`, `printable` and `readPool` with its status check, `response.json()` and
       `answer.clients.map`; `readPool` returns `{ ids }`. The exports are exactly `get`, `printable`, `readPool`. The module prints nothing.
-- [ ] 1.2 `scripts/verify-site.mjs` (header :21-61 rewritten; import `get, printable, readPool`):
+- [x] 1.2 `scripts/verify-site.mjs` (header :21-61 rewritten; import `get, printable, readPool`):
       `check` item 5 keeps the `nothingApplied()` return, reads the pool once and prints
       `proxies reconnected: not listed now, which does not fail the deployment: <ids>` (each id through `printable`, joined by ", ")
       or `proxies reconnected: every proxy connected before is listed`, also into the job summary under the table.
@@ -19,21 +19,21 @@ Line numbers are those of `2862d25`.
       `a missing proxy does not fail the deployment` when an answer was empty or a proxy was missing. Keep `outcome()`/`nothingApplied()`,
       `NGINX_RECONNECT_MS`, `nginxBootstrap`, `strict`, the `idle` sentence, `proxies` mode, `handover`, `disk`. Nothing from the pool
       answer is printed; ids come from `before`, after a fixed prefix, through `printable`.
-- [ ] 1.3 `scripts/verify-page.mjs` (header :7-11 rewritten; import `readPool`): when `proxies < 1`, `readPool(SITE)` without `catch`; with
+- [x] 1.3 `scripts/verify-page.mjs` (header :7-11 rewritten; import `readPool`): when `proxies < 1`, `readPool(SITE)` without `catch`; with
       no ids print `No proxy is listed, so the page was not checked; a missing proxy does not fail the deployment.` to the log and to the
       summary section `### Page after deployment` and `break`; with ids throw `the page found ${proxies} proxies (status ...)` as before.
-- [ ] 1.4 `scripts/nginx-upgrade-required.mjs`: remove `upgrade` and the header sentences about it; write `bootstrap=` only. The name stays.
-- [ ] 1.5 `.github/workflows/main.yml`: rename the step of `test/proxy-pool.test.js` to
+- [x] 1.4 `scripts/nginx-upgrade-required.mjs`: remove `upgrade` and the header sentences about it; write `bootstrap=` only. The name stays.
+- [x] 1.5 `.github/workflows/main.yml`: rename the step of `test/proxy-pool.test.js` to
       `The deploy checks read the pool once and fail on a failed answer`; add after it, `if: matrix.head`, the step
       `The page check reports an empty pool and fails on a failed answer` running `node --test test/verify-page.test.js`;
       remove `NGINX_LIVE_UPGRADE` from `Move production and apply` and keep `NGINX_BOOTSTRAP` and step `nginx`; rewrite the
       comments of `Move production and apply` and `Page after the deployment` to state the rule; the condition of the page step stays.
-- [ ] 1.6 `README.md`: item 5 of "How a change reaches the droplet" and the watcher paragraph of "Two server slots" state
+- [x] 1.6 `README.md`: item 5 of "How a change reaches the droplet" and the watcher paragraph of "Two server slots" state
       `A missing proxy does not fail the deployment: the checks state it. A failed answer of /api/proxy-clients/health still fails
       (except where nothing was applied, solo, or within the 20 s of the nginx bootstrap).`; remove the `left` and own-stop
       sentences and "proxy lists that remain empty beyond the measured reconnect window".
-- [ ] 1.7 A changeset `.changeset/missing-proxies-never-fail-deploy.md` whose front matter is `"torrent-tv-infra": patch`.
-- [ ] 1.8 Remove the `todo` markers of the tests in the commit that makes them pass (the unmark patch).
+- [x] 1.7 A changeset `.changeset/missing-proxies-never-fail-deploy.md` whose front matter is `"torrent-tv-infra": patch`.
+- [x] 1.8 Remove the `todo` markers of the tests in the commit that makes them pass (the unmark patch).
 
 ## 2. Test plan
 

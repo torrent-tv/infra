@@ -62,7 +62,7 @@ test("readPool resolves with no ids for a pool with 0 listed proxies, which is a
   assert.deepEqual([...(await poolOf([], undefined)).ids], []);
 });
 
-test("readPool returns the listed ids and nothing else, whatever left states", { timeout: CASE_TIMEOUT_MS, todo: "AC-8" }, async () => {
+test("readPool returns the listed ids and nothing else, whatever left states", { timeout: CASE_TIMEOUT_MS }, async () => {
   assert.deepEqual(await poolOf(["proxy-1"], [stopped("proxy-2"), { id: "proxy-3", code: 1006, ownStop: false }]), { ids: ["proxy-1"] });
   assert.deepEqual(await poolOf([], undefined), { ids: [] });
 });
@@ -155,11 +155,11 @@ test("printable turns a value that is not a string into text", () => {
   assert.equal(proxyPool.printable(7), "7");
 });
 
-test("the module exports get, printable and readPool and nothing else", { todo: "AC-8" }, () => {
+test("the module exports get, printable and readPool and nothing else", () => {
   assert.deepEqual(Object.keys(proxyPool).sort(), ["get", "printable", "readPool"]);
 });
 
-test("no script, workflow or README names the removed evidence, rules and variable", { todo: "AC-8" }, () => {
+test("no script, workflow or README names the removed evidence, rules and variable", () => {
   const removed = /isOwnStop|ownStops|onlyOwnStops|unexplained|stoppedAlone|leftAlone|ownStop|firstEmptyAt|lastEmptyAt|reconnectWithinAllowance|NGINX_LIVE_UPGRADE|nginxUpgrade|outputs\.upgrade/u;
   const filesUnder = (directory) => readdirSync(path.join(INFRA, directory), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())

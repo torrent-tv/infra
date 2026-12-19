@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.98
+
+### Patch Changes
+
+- A missing proxy no longer fails the deployment: the deploy checks state an empty proxy list and each missing proxy and pass. A failed answer of the proxy list still fails.
+
 ## 0.0.97
 
 ### Patch Changes

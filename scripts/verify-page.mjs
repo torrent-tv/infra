@@ -1,20 +1,21 @@
 // Opens the live page in a headless browser after a deployment and waits until it
-// is usable: it has asked the server for the proxies and got at least one, the
+// is usable: it has asked the server for the proxies and got at least one (unless the pool lists no proxy), the
 // file picker is open, and no error is shown. No torrent is opened.
 //
 //   node scripts/verify-page.mjs
 //
-// When the page finds no proxy, the script asks the pool (`/api/proxy-clients/health`, as `verify-site.mjs`
-// does). If no proxy is listed and the server states that every proxy it knows to have left has
-// left by its own stop (torrent-tv/meta#522, `proxy-pool.mjs`), the proxies are away for longer than the
-// 120 s this script waits, so it states that the page was not checked and does not fail. Any other
-// empty pool, or a pool that cannot be read, fails as before.
+// A missing proxy does not fail the deployment (torrent-tv/meta#522). When the page finds no proxy, the
+// script reads the pool (`/api/proxy-clients/health`, as `verify-site.mjs` does). A pool that lists no
+// proxy is stated and the page is not checked: the script ends at once, without retrying. A pool that
+// cannot be read is a failed answer and fails after the retries until the deadline; a pool that lists
+// proxies while the page found none is a disagreement and fails the same way. A page that found a
+// proxy but shows no picker or shows an error fails.
 //
 // Needs the `playwright` package and its Chromium (the workflow installs both).
 import { appendFileSync } from "node:fs";
 import { chromium } from "playwright";
 
-import { readPool, stoppedAlone } from "./proxy-pool.mjs";
+import { readPool } from "./proxy-pool.mjs";
 
 const SITE = process.env.SITE ?? "https://webauth.courses";
 const DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 120_000);
@@ -33,10 +34,9 @@ try {
       const answer = response.ok() ? await response.json() : {};
       const proxies = Array.isArray(answer.clients) ? answer.clients.length : answer.chosen ? (answer.candidates?.length ?? 1) : 0;
       if (proxies < 1) {
-        // silent-ok: a pool answer that failed is no evidence of an own stop; the page's own finding is thrown below and retried.
-        const pool = await readPool(SITE).catch(() => null);
-        if (pool && stoppedAlone(pool)) {
-          const line = "No proxy is listed and each proxy the server knows to have left is stated as left by its own stop, so the page was not checked.";
+        const pool = await readPool(SITE);
+        if (pool.ids.length === 0) {
+          const line = "No proxy is listed, so the page was not checked; a missing proxy does not fail the deployment.";
           console.log(line);
           if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Page after deployment\n\n${line}\n`);
           break;
