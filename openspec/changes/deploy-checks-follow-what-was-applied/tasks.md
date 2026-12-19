@@ -5,19 +5,19 @@ AC-9) are those of the issue's plan.
 
 ## 1. Code
 
-- [ ] 1.1 `scripts/verify-site.mjs`: `outcome()` (`DEPLOY_OUTCOME`, else the last `outcome=` line of
+- [x] 1.1 `scripts/verify-site.mjs`: `outcome()` (`DEPLOY_OUTCOME`, else the last `outcome=` line of
       `GITHUB_OUTPUT`, else `null` with a `// silent-ok:` comment) and `nothingApplied()` (`stale`, `unchanged`).
-- [ ] 1.2 `watch`: when `nothingApplied()` the job does not fail; the text gets the sentence
+- [x] 1.2 `watch`: when `nothingApplied()` the job does not fail; the text gets the sentence
       `doco-cd applied nothing, so this is not a failure`; the `::warning::` branch stays for runs with problems.
-- [ ] 1.3 `check`: `proxies reconnected` passes without comparing when `nothingApplied()` and prints one line saying so.
-- [ ] 1.4 `scripts/verify-site.mjs` header comment (the `watch` paragraph and list item 5 of `check`) states the rule.
-- [ ] 1.5 `main.yml`: `DEPLOY_OUTCOME` for `Site after the deployment`; `!= 'unchanged'` for
+- [x] 1.3 `check`: `proxies reconnected` passes without comparing when `nothingApplied()` and prints one line saying so.
+- [x] 1.4 `scripts/verify-site.mjs` header comment (the `watch` paragraph and list item 5 of `check`) states the rule.
+- [x] 1.5 `main.yml`: `DEPLOY_OUTCOME` for `Site after the deployment`; `!= 'unchanged'` for
       `Page after the deployment`; the comment above `Move production and apply`; a step in job `checks`
       (`if: matrix.head`) that runs `node --test test/verify-site-watch.test.js`.
-- [ ] 1.6 `README.md` ("How a change reaches the droplet" item 5, "Two server slots") and the header of
+- [x] 1.6 `README.md` ("How a change reaches the droplet" item 5, "Two server slots") and the header of
       `scripts/deploy.mjs` state the rule, each sentence checked against `verify-site.mjs`.
-- [ ] 1.7 A changeset for `"torrent-tv-infra"` (patch, `.changeset/`, lower-case file name).
-- [ ] 1.8 Remove the `todo` markers of the tests in the commit that makes them pass.
+- [x] 1.7 A changeset for `"torrent-tv-infra"` (patch, `.changeset/`, lower-case file name).
+- [x] 1.8 Remove the `todo` markers of the tests in the commit that makes them pass.
 
 ## 2. Test plan
 

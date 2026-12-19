@@ -184,7 +184,7 @@ async function watched({ broken, outcome = null, env = {}, slot = "a", skip = fa
 const NOTHING_APPLIED = "doco-cd applied nothing, so this is not a failure";
 
 for (const outcome of ["unchanged", "stale"]) {
-  test(`watch states and does not fail on an empty list when doco-cd's outcome was ${outcome}`, { todo: "AC-1", timeout: CASE_TIMEOUT_MS }, async () => {
+  test(`watch states and does not fail on an empty list when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS }, async () => {
     const { status, output } = await watched({ broken: EMPTY, outcome: `outcome=${outcome}\n` });
     assert.equal(status, 0, output);
     const line = lineStarting(output, "::warning::during the deployment:");
@@ -195,19 +195,19 @@ for (const outcome of ["unchanged", "stale"]) {
   });
 }
 
-test("watch takes the last outcome line of GITHUB_OUTPUT", { todo: "AC-1", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch takes the last outcome line of GITHUB_OUTPUT", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\nother=1\noutcome=unchanged\n" });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
 });
 
-test("watch takes DEPLOY_OUTCOME before the GITHUB_OUTPUT file", { todo: "AC-1", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch takes DEPLOY_OUTCOME before the GITHUB_OUTPUT file", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { DEPLOY_OUTCOME: "unchanged" } });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
 });
 
-test("watch takes DEPLOY_OUTCOME when there is no GITHUB_OUTPUT file", { todo: "AC-1", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch takes DEPLOY_OUTCOME when there is no GITHUB_OUTPUT file", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: EMPTY, env: { DEPLOY_OUTCOME: "unchanged" } });
   assert.equal(status, 0, output);
   assert.ok(lineStarting(output, "::warning::during the deployment:")?.includes(NOTHING_APPLIED), output);
@@ -237,7 +237,7 @@ test("watch fails when the last outcome line of GITHUB_OUTPUT is applied", { tim
   assert.ok(lineStarting(output, "::error::during the deployment:"), output);
 });
 
-test("watch states and does not fail on a failed answer when doco-cd's outcome was unchanged", { todo: "AC-3", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch states and does not fail on a failed answer when doco-cd's outcome was unchanged", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=unchanged\n" });
   assert.equal(status, 0, output);
   const line = lineStarting(output, "::warning::during the deployment:");
@@ -314,14 +314,14 @@ async function checked({ outcome }) {
   }
 }
 
-test("check does not compare proxies when doco-cd's outcome was unchanged and says so", { todo: "AC-5", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check does not compare proxies when doco-cd's outcome was unchanged and says so", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "unchanged" });
   assert.ok(output.includes("ok: proxies reconnected"), output);
   assert.equal(output.includes("::error::proxies reconnected"), false, output);
   assert.match(output, /applied nothing/, output);
 });
 
-test("check does not compare proxies when doco-cd's outcome was stale", { todo: "AC-5", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check does not compare proxies when doco-cd's outcome was stale", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "stale" });
   assert.ok(output.includes("ok: proxies reconnected"), output);
   assert.equal(output.includes("::error::proxies reconnected"), false, output);
@@ -353,7 +353,7 @@ function section(text, heading) {
   return next === -1 ? rest : rest.slice(0, next + 4);
 }
 
-test("main.yml runs the site check with the deployment's outcome and skips the page check when nothing was applied", { todo: "AC-6" }, () => {
+test("main.yml runs the site check with the deployment's outcome and skips the page check when nothing was applied", () => {
   const main = sourceOf(".github/workflows/main.yml");
   const site = stepText(main, "Site after the deployment");
   assert.ok(site.includes("DEPLOY_OUTCOME: ${{ steps.deploy.outputs.outcome }}"), `the site step gets DEPLOY_OUTCOME: ${site}`);
@@ -363,7 +363,7 @@ test("main.yml runs the site check with the deployment's outcome and skips the p
   assert.ok(condition.includes("steps.deploy.outputs.outcome != 'unchanged'"), condition);
 });
 
-test("main.yml job checks runs this test file once", { todo: "AC-7" }, () => {
+test("main.yml job checks runs this test file once", () => {
   const main = sourceOf(".github/workflows/main.yml");
   assert.equal(main.split("node --test test/verify-site-watch.test.js").length - 1, 1, "one step runs the file");
   const jobStart = main.indexOf("\n  checks:\n");
@@ -374,14 +374,14 @@ test("main.yml job checks runs this test file once", { todo: "AC-7" }, () => {
   assert.match(step, /\n\s+if: matrix\.head\n/, "the step runs for the head matrix entry only, as the yq-install step does");
 });
 
-test("README states the rule in 'How a change reaches the droplet' and in 'Two server slots'", { todo: "AC-8" }, () => {
+test("README states the rule in 'How a change reaches the droplet' and in 'Two server slots'", () => {
   const readme = sourceOf("README.md");
   for (const heading of ["How a change reaches the droplet", "Two server slots"]) {
     assert.ok(flat(section(readme, heading)).includes("applied nothing"), `${heading} says that a deployment that applied nothing is not failed`);
   }
 });
 
-test("verify-site.mjs and the deploy.mjs header state the rule", { todo: "AC-8" }, () => {
+test("verify-site.mjs and the deploy.mjs header state the rule", () => {
   for (const file of ["scripts/verify-site.mjs", "scripts/deploy.mjs"]) {
     assert.ok(flat(sourceOf(file)).includes("applied nothing"), `${file} says that a deployment that applied nothing is not failed`);
   }

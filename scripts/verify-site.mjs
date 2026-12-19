@@ -27,7 +27,9 @@
 // deployment except during the one-time nginx bootstrap. An empty list fails
 // unless nginx is being bootstrapped or its helper image is changing and the
 // observed gap stays within the measured allowance. A server that ran alone before the deployment cannot hand over,
-// and then the result is only stated. During an nginx binary upgrade, old proxy
+// and then the result is only stated. The result is also only stated when
+// doco-cd applied nothing (outcome `stale` or `unchanged`): no deployment step
+// ran, so a proxy that left the list left on its own. During an nginx binary upgrade, old proxy
 // WebSockets reconnect after the old workers drain; only this proxy-list gap
 // may use the allowance. HTTP failures during routine upgrades stay fatal.
 //
@@ -37,7 +39,8 @@
 //   2. /env.js (cache-busted, no-cache) reports the expected server version;
 //   3. /_infra/revision equals the revision of this commit (nginx accepted it);
 //   4. wss://webauth.courses/ws/browser-signal opens and stays open;
-//   5. every proxy connected before is listed again within 120 s;
+//   5. every proxy connected before is listed again within 120 s, unless doco-cd
+//      applied nothing (outcome `stale` or `unchanged`), when this only states so;
 //   6. the droplet has room for the next server image (see `disk` below).
 // It retries each check until DEADLINE_MS, so a container that is still starting
 // is waited for, and it writes the time each check took into the job summary.
@@ -50,6 +53,25 @@ const DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 120_000);
 const RETRY_MS = 3_000;
 const HOLD_MS = 5_000;
 const NGINX_RECONNECT_MS = 20_000;
+
+// What doco-cd did with this deployment: `stale`, `applied`, `unchanged` or
+// `unknown`. The watcher runs in the step that writes it, so it reads the last
+// `outcome=` line of the file `GITHUB_OUTPUT`; a later step gets it as
+// `DEPLOY_OUTCOME`.
+function outcome() {
+  if (process.env.DEPLOY_OUTCOME) return process.env.DEPLOY_OUTCOME;
+  try {
+    const lines = readFileSync(process.env.GITHUB_OUTPUT, "utf8").split("\n").filter((line) => line.startsWith("outcome="));
+    return lines.length ? lines.at(-1).slice("outcome=".length) : null;
+  } catch {
+    // silent-ok: no output file or no line yet means the outcome is not known, and then the checks stay strict.
+    return null;
+  }
+}
+
+// `stale` and `unchanged` apply nothing, so nothing that a deployment does can
+// have caused a proxy to leave the list.
+const nothingApplied = () => ["stale", "unchanged"].includes(outcome());
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const nocache = (url) => `${url}${url.includes("?") ? "&" : "?"}verify=${Date.now()}`;
@@ -179,6 +201,7 @@ const checks = (before) => [
   ["signalling WebSocket", () => holdWebSocket(`${SITE.replace(/^http/, "ws")}/ws/browser-signal`)],
   ["proxies reconnected", async () => {
     const now = new Set(await proxies());
+    if (nothingApplied()) return console.log("doco-cd applied nothing, so proxies are not compared");
     const missing = before.filter((id) => !now.has(id));
     if (missing.length) throw new Error(`not reconnected yet: ${missing.join(", ")}`);
   }],
@@ -248,6 +271,7 @@ async function watch(before) {
       samples.lastAt = Date.now();
     }
   }
+  const idle = nothingApplied();
   const absent = [...missing].filter(([, count]) => count > 0).map(([id, count]) => `${id} missing from ${count}`);
   const problems = samples.failed > 0 || samples.empty > 0;
   const text = [
@@ -256,6 +280,7 @@ async function watch(before) {
     samples.firstProblem ? `first problem at ${samples.firstProblem}` : null,
     samples.firstAt === null ? null : `problems over ${((samples.lastAt - samples.firstAt) / 1000).toFixed(1)} s`,
     strict ? null : "the server ran alone before the deployment, so this is not a failure",
+    strict && idle && problems ? "doco-cd applied nothing, so this is not a failure" : null,
     strict && nginxBootstrap && problems ? `initial nginx setup allows at most ${NGINX_RECONNECT_MS / 1000} s for the container restart and proxy reconnection` : null,
     strict && !nginxBootstrap && nginxUpgrade && samples.empty > 0 ? `nginx upgrade allows at most ${NGINX_RECONNECT_MS / 1000} s for proxy reconnection` : null
   ].filter(Boolean).join("; ");
@@ -263,7 +288,7 @@ async function watch(before) {
   const problemSpan = samples.firstAt === null ? 0 : samples.lastAt - samples.firstAt;
   const bootstrapWithinAllowance = nginxBootstrap && problems && problemSpan <= NGINX_RECONNECT_MS;
   const reconnectWithinAllowance = nginxUpgrade && samples.firstEmptyAt !== null && samples.lastEmptyAt - samples.firstEmptyAt <= NGINX_RECONNECT_MS;
-  if (strict && !bootstrapWithinAllowance && (samples.failed > 0 || (samples.empty > 0 && !reconnectWithinAllowance))) {
+  if (strict && !idle && !bootstrapWithinAllowance && (samples.failed > 0 || (samples.empty > 0 && !reconnectWithinAllowance))) {
     console.log(`::error::during the deployment: ${text}`);
     process.exitCode = 1;
   } else if (strict && problems) {
