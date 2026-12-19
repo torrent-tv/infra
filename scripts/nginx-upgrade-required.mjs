@@ -5,8 +5,10 @@
 // A changed nginx service requires the one-time container bootstrap. A changed
 // helper image runs nginx's live executable upgrade. It may briefly empty the
 // proxy list while established proxy WebSockets reconnect, but the HTTP
-// listener must continue answering (torrent-tv/meta#236). Writes `bootstrap`
-// and `upgrade` to GITHUB_OUTPUT.
+// listener must continue answering (torrent-tv/meta#236). A changed file under
+// `nginx/` (added, deleted or moved out included) is answered with a reload of
+// the running nginx, which cuts tunnels too (torrent-tv/meta#522). Writes
+// `bootstrap`, `upgrade` and `reload` to GITHUB_OUTPUT.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -32,8 +34,19 @@ const serviceAt = (commit, name) => {
     .join("\n");
 };
 
+const changedUnderNginx = () => {
+  try {
+    return git("diff", "--name-only", "--no-renames", from, to, "--", "nginx/").trim() !== "";
+  } catch {
+    // silent-ok: a ref that cannot be compared (as `serviceAt` finds for a missing file) is taken as a change, so the stricter rule applies.
+    return true;
+  }
+};
+
+const reload = changedUnderNginx();
 const bootstrap = serviceAt(from, "nginx") !== serviceAt(to, "nginx");
 const upgrade = serviceAt(from, "nginx-upgrade") !== serviceAt(to, "nginx-upgrade");
 console.log(bootstrap ? `the nginx service changed from ${from} to ${to}` : "the nginx service is unchanged");
 console.log(upgrade ? `the nginx-upgrade service changed from ${from} to ${to}` : "the nginx-upgrade service is unchanged");
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `bootstrap=${bootstrap}\nupgrade=${upgrade}\n`);
+console.log(reload ? `a file under nginx/ changed from ${from} to ${to}` : "no file under nginx/ changed");
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `bootstrap=${bootstrap}\nupgrade=${upgrade}\nreload=${reload}\n`);

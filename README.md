@@ -158,16 +158,22 @@ compose file is applied from there); doco-cd keeps its data in
    applied it), doco-cd applied nothing in this run: the watcher states
    what it saw and does not fail, `proxies reconnected` is skipped and says so,
    the other site checks run, and the page check does not, as it needs a listed proxy.
-   A proxy that is missing because it left by its own stop is not a failure
-   either: `/api/proxy-clients/health` states how each proxy's tunnel last closed
-   as `left: [{ id, code, ownStop }]`, and `ownStop` is true only for the close a
-   proxy sends when it stops itself. The watcher and `proxies reconnected` state
-   such a proxy and do not fail on it, and the page check, when no proxy is
-   listed and every proxy in `left` left by its own stop, states that the page
-   was not checked and passes (a proxy that stopped itself was away for 202 s to
+   A proxy that is missing because it left without the server closing its tunnel
+   is not a failure either: `/api/proxy-clients/health` states who closed the
+   current tunnel of each proxy that left as `left: [{ id, code, cause }]`, and
+   `cause` is `proxy` (the proxy sent its own close), `server` (the server closed
+   it) or `lost` (anything else). A missing proxy with an integer `code` and
+   `cause` `proxy` or `lost` is such a proxy. The watcher and `proxies
+   reconnected` state it and do not fail on it, and the page check, when no proxy
+   is listed and every proxy in `left` is such a proxy, states that the page was
+   not checked and passes (a proxy that restarted by itself was away for 202 s to
    489 s in the 35 stops measured in torrent-tv/meta#522, longer than the 120 s
-   the checks wait). A proxy that is missing without that statement (an older
-   server states no `left`) fails as before.
+   the checks wait). When the deployment acts on nginx (the `nginx` service or its
+   helper image changes, or a file under `nginx/` does: `bootstrap`, `upgrade` and
+   `reload` of `scripts/nginx-upgrade-required.mjs`), only `proxy` counts, because
+   nginx's own cuts of a tunnel look like `lost`, and the 20 s allowances below
+   rule the rest. A proxy that is missing without that statement (an older server
+   states no `left`, or `cause` is `server` or anything else) fails as before.
 
 ### Versions and releases
 
@@ -246,11 +252,13 @@ failed answer or an empty list fails the job, unless `deploy.mjs` reports
 `stale` or `unchanged`, where doco-cd applied nothing in this run: then the
 watcher states what it saw and the job does not fail (`unchanged` includes a
 skip after an earlier attempt applied, which is not checked for proxies). A proxy
-that is missing from the list because it left by its own stop, as the server
-states in `left` of the same answer, is stated by the watcher and does not fail
-the job, and an empty list counts as failed only while some proxy connected
-before is missing without that statement. The nginx image digest is applied
-by the one-shot `nginx-upgrade` service: it replaces the executable in the
+that is missing from the list because it
+left without the server closing its tunnel, as the server states in `left` of
+the same answer (`cause` `proxy` or `lost`, only `proxy` while the deployment
+acts on nginx), is stated by the watcher and does not fail the job, and an empty
+list counts as failed only while some proxy connected before is missing without
+that statement. The nginx image digest is applied by the one-shot `nginx-upgrade`
+service: it replaces the executable in the
 running nginx container using nginx's live binary upgrade, while that
 container keeps the port 80 listener. The first deployment installs the
 supervisor by recreating nginx once; it uses the established 1 s stop window.

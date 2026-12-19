@@ -36,17 +36,19 @@
 // WebSockets reconnect after the old workers drain; only this proxy-list gap
 // may use the allowance. HTTP failures during routine upgrades stay fatal.
 //
-// A proxy that stops itself is away from the pool for 202 s to 489 s (35 stops measured in
-// torrent-tv/meta#522), longer than the 120 s that `check` waits. The server states how each proxy's tunnel
-// last closed in `left: [{ id, code, ownStop }]` of the pool answer, and `ownStop` is true only for
-// the close a proxy sends when it stops itself. A missing proxy with `ownStop === true` and an
-// integer `code` has left by its own stop: `watch` does not count it for an empty list, states it as
-// `<id> left by its own stop (code <n>), missing from <count>` and does not fail on it, and `check`
-// passes `proxies reconnected` and states it too, without waiting for it. Every other missing proxy
-// (`left` absent, as on a server older than the field, `ownStop` false or not `true`, another id)
-// keeps the rule above, including the nginx allowances. Only ids from the `before` list and integer
-// codes are printed, never text the server sent, and an id only after a fixed prefix and with its
-// control characters written out (`printable` of `proxy-pool.mjs`).
+// A proxy that restarts by itself is away from the pool for 202 s to 489 s (35 stops measured in
+// torrent-tv/meta#522), longer than the 120 s that `check` waits. The server states who closed the current
+// tunnel of each proxy that left in `left: [{ id, code, cause }]` of the pool answer: `proxy`, `server` or
+// `lost`. A missing proxy whose entry has an integer `code` and `cause` `proxy` or `lost` has left without
+// the server closing its tunnel: `watch` does not count it for an empty list, states it as
+// `<id> left without the server closing its tunnel (cause <c>, code <n>), missing from <count>` and does
+// not fail on it, and `check` passes `proxies reconnected` and states it too, without waiting for it. In a
+// deployment that acts on nginx (`NGINX_BOOTSTRAP`, `NGINX_LIVE_UPGRADE` or `NGINX_RELOAD` is `true`)
+// only `proxy` counts, because nginx's own cuts of a tunnel look like `lost`. Every other missing proxy
+// (`left` absent, as on a server older than the field, `cause` `server` or any other value, another id)
+// keeps the rule above, including the nginx allowances. Only ids from the `before` list, integer codes and
+// the matching word of the allowlist are printed, never text the server sent, and an id only after a
+// fixed prefix and with its control characters written out (`printable` of `proxy-pool.mjs`).
 //
 // `check` reads the expected server version from docker-compose.yml and the expected
 // nginx revision from nginx/revision.common, and verifies on the live sites:
@@ -54,8 +56,8 @@
 //   2. /env.js (cache-busted, no-cache) reports the expected server version;
 //   3. /_infra/revision equals the revision of this commit (nginx accepted it);
 //   4. wss://webauth.courses/ws/browser-signal opens and stays open;
-//   5. every proxy connected before is listed again within 120 s or left by its own
-//      stop (see above), unless doco-cd applied nothing (outcome `stale` or
+//   5. every proxy connected before is listed again within 120 s or left without the
+//      server closing its tunnel (see above), unless doco-cd applied nothing (outcome `stale` or
 //      `unchanged`), when it is skipped and says so, without asking the pool
 //      (the workflow does not run `check` for `stale`);
 //   6. the droplet has room for the next server image (see `disk` below).
@@ -94,7 +96,7 @@ const nothingApplied = () => ["stale", "unchanged"].includes(outcome());
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const proxies = async () => (await readPool(SITE)).ids;
+const proxies = async () => (await readPool(SITE, process.env)).ids;
 
 function holdWebSocket(url) {
   return new Promise((resolve, reject) => {
@@ -214,11 +216,11 @@ const checks = (before) => [
   ["signalling WebSocket", () => holdWebSocket(`${SITE.replace(/^http/, "ws")}/ws/browser-signal`)],
   ["proxies reconnected", async () => {
     if (nothingApplied()) return console.log("doco-cd applied nothing, so proxies are not compared");
-    const pool = await readPool(SITE);
+    const pool = await readPool(SITE, process.env);
     const missing = unexplained(before, pool);
     if (missing.length) throw new Error(`not reconnected yet: ${missing.map(printable).join(", ")}`);
     for (const id of before) {
-      if (pool.ownStops.has(id) && !pool.ids.includes(id)) console.log(`proxies reconnected: ${printable(id)} left by its own stop (code ${pool.ownStops.get(id)}) and is not listed again; not a failure`);
+      if (pool.excused.has(id) && !pool.ids.includes(id)) console.log(`proxies reconnected: ${printable(id)} left without the server closing its tunnel (cause ${pool.excused.get(id).cause}, code ${pool.excused.get(id).code}) and is not listed again; not a failure`);
     }
   }],
   ["disk space", async () => console.log(`disk: ${await diskSpace()}`)],
@@ -267,11 +269,11 @@ async function watch(before) {
   const started = Date.now();
   const samples = { total: 0, failed: 0, empty: 0, firstProblem: null, firstAt: null, lastAt: null, firstEmptyAt: null, lastEmptyAt: null };
   const missing = new Map(before.map((id) => [id, 0]));
-  const leftAlone = new Map(before.map((id) => [id, { count: 0, code: null }]));
+  const excused = new Map(before.map((id) => [id, { count: 0, cause: null, code: null }]));
   while (!stopping) {
     samples.total += 1;
     try {
-      const pool = await readPool(SITE);
+      const pool = await readPool(SITE, process.env);
       const now = new Set(pool.ids);
       if (now.size === 0 && unexplained(before, pool).length > 0) {
         samples.empty += 1;
@@ -283,7 +285,7 @@ async function watch(before) {
       }
       for (const id of before) {
         if (now.has(id)) continue;
-        if (pool.ownStops.has(id)) leftAlone.set(id, { count: leftAlone.get(id).count + 1, code: pool.ownStops.get(id) });
+        if (pool.excused.has(id)) excused.set(id, { count: excused.get(id).count + 1, ...pool.excused.get(id) });
         else missing.set(id, missing.get(id) + 1);
       }
     } catch (error) {
@@ -296,7 +298,7 @@ async function watch(before) {
   const idle = nothingApplied();
   const absent = [...missing.keys()].flatMap((id) => [
     missing.get(id) > 0 ? `${printable(id)} missing from ${missing.get(id)}` : null,
-    leftAlone.get(id).count > 0 ? `${printable(id)} left by its own stop (code ${leftAlone.get(id).code}), missing from ${leftAlone.get(id).count}` : null,
+    excused.get(id).count > 0 ? `${printable(id)} left without the server closing its tunnel (cause ${excused.get(id).cause}, code ${excused.get(id).code}), missing from ${excused.get(id).count}` : null,
   ]).filter(Boolean);
   const problems = samples.failed > 0 || samples.empty > 0;
   const text = [

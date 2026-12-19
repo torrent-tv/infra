@@ -287,9 +287,12 @@ jobs:
       - name: The deploy watcher states and does not fail when nothing was applied
         if: matrix.head
         run: node --test test/verify-site-watch.test.js
-      - name: The deploy checks excuse a proxy that left by its own stop, and no other
+      - name: The deploy checks excuse a proxy that left without the server closing its tunnel, and no other
         if: matrix.head
         run: node --test test/proxy-pool.test.js
+      - name: The deployment says whether it acts on nginx
+        if: matrix.head
+        run: node --test test/nginx-upgrade-required.test.js
       - name: Pull request adds a changeset
         if: github.event_name == 'pull_request' && matrix.head
         run: npx --no-install changeset status --since=origin/main
@@ -600,6 +603,7 @@ jobs:
           API_SECRET: ${{ secrets.DEPLOY_API_SECRET }}
           NGINX_BOOTSTRAP: ${{ steps.nginx.outputs.bootstrap }}
           NGINX_LIVE_UPGRADE: ${{ steps.nginx.outputs.upgrade }}
+          NGINX_RELOAD: ${{ steps.nginx.outputs.reload }}
         # While the deployment is applied, the watcher asks for the list of
         # proxies as a connecting page would; with two server slots a failed
         # answer or an empty list fails the job, but only when something was
@@ -607,10 +611,11 @@ jobs:
         # applied nothing in this run; `unchanged` also covers a skip after its
         # poll or an earlier attempt applied) it only states what it saw
         # (verify-site.mjs, torrent-tv/meta#94, #521). A proxy that is missing
-        # because it left by its own stop, as the server states in `left` of the
-        # pool answer, is stated and does not fail the job; a proxy that is
-        # missing without that statement fails as before (proxy-pool.mjs,
-        # torrent-tv/meta#522).
+        # because it left without the server closing its tunnel, as the server
+        # states in `left` of the pool answer (`cause` `proxy` or `lost`, only
+        # `proxy` while the flags above say that nginx acts), is stated and does
+        # not fail the job; a proxy that is missing without that statement fails
+        # as before (proxy-pool.mjs, torrent-tv/meta#522).
         # doco-cd reports done once the new slot runs, but the server's handover
         # ends later — after 610 s once (torrent-tv/meta#140) — so the watcher
         # also covers the wait for that handover to end.
@@ -632,13 +637,21 @@ jobs:
         if: steps.configured.outputs.on == 'true' && steps.deploy.outputs.outcome != 'stale'
         env:
           DEPLOY_OUTCOME: ${{ steps.deploy.outputs.outcome }}
+          NGINX_BOOTSTRAP: ${{ steps.nginx.outputs.bootstrap }}
+          NGINX_LIVE_UPGRADE: ${{ steps.nginx.outputs.upgrade }}
+          NGINX_RELOAD: ${{ steps.nginx.outputs.reload }}
         run: node scripts/verify-site.mjs check "$RUNNER_TEMP/proxies-before.json"
 
       - name: Page after the deployment
         # `stale` and `unchanged`: doco-cd applied nothing in this run, and the check needs a listed proxy.
-        # When no proxy is listed and every proxy the server knows to have left left by its own stop, the
-        # script states that the page was not checked and passes (verify-page.mjs, torrent-tv/meta#522).
+        # When no proxy is listed and every proxy the server knows to have left left without the server
+        # closing its tunnel (only `proxy` while the flags below say that nginx acts), the script states that
+        # the page was not checked and passes (verify-page.mjs, torrent-tv/meta#522).
         if: steps.configured.outputs.on == 'true' && steps.deploy.outputs.outcome != 'stale' && steps.deploy.outputs.outcome != 'unchanged'
+        env:
+          NGINX_BOOTSTRAP: ${{ steps.nginx.outputs.bootstrap }}
+          NGINX_LIVE_UPGRADE: ${{ steps.nginx.outputs.upgrade }}
+          NGINX_RELOAD: ${{ steps.nginx.outputs.reload }}
         run: |
           # This job runs no `npm ci`, so the exact version is named here (Security rule 6). 1.65.0 is
           # the version the run of 2026-11-10 installed: its Chromium, revision 1254 (158.0.8127.18),
