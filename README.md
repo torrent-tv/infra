@@ -142,12 +142,16 @@ compose file is applied from there); doco-cd keeps its data in
    from outside: static files, `/env.js` reports the pinned server version,
    `/_infra/revision` equals the committed revision (nginx accepted the new
    configuration on SIGHUP), the signalling WebSocket opens, every proxy connected
-   before is back (when doco-cd applied nothing, `stale` or `unchanged`, this
-   only states what was seen: doco-cd applied nothing, so a proxy that is gone
-   left on its own), the droplet has room for the next server image (see
+   before is back, the droplet has room for the next server image (see
    [Disk space](#disk-space)); and a headless browser checks the page lists proxies
-   and shows the file picker, except when doco-cd applied nothing, as no page
-   changed and the page check needs a listed proxy. No torrent is involved.
+   and shows the file picker. No torrent is involved. When `deploy.mjs` reports
+   `stale` (`production` already went past this commit), only the watcher runs
+   and it states what it saw; the site and page checks do not run. When it
+   reports `unchanged` (doco-cd skipped the deployment the webhook asked for,
+   because its poll applied the commit first or an earlier attempt of this run
+   applied it), doco-cd applied nothing in this run: the watcher states
+   what it saw and does not fail, `proxies reconnected` is skipped and says so,
+   the other site checks run, and the page check does not, as it needs a listed proxy.
 
 ### Versions and releases
 
@@ -219,9 +223,10 @@ not follow moves: it is reconnected when the old instance closes its tunnel, and
 is missing from the list for its 5 s reconnect delay. `GET /healthz` names the
 slot and its state (`serving`, `standby`, …). During every deployment CI asks
 for the list of proxies as a connecting page would (`verify-site.mjs watch`); a
-failed answer or an empty list fails the job, unless doco-cd applied nothing
-(`stale` or `unchanged`): then the watcher states what it saw and the job does
-not fail. The nginx image digest is applied
+failed answer or an empty list fails the job, unless `deploy.mjs` reports
+`stale` or `unchanged`, where doco-cd applied nothing in this run: then the
+watcher states what it saw and the job does not fail (`unchanged` includes a
+skip after an earlier attempt applied, which is not checked for proxies). The nginx image digest is applied
 by the one-shot `nginx-upgrade` service: it replaces the executable in the
 running nginx container using nginx's live binary upgrade, while that
 container keeps the port 80 listener. The first deployment installs the

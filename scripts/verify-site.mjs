@@ -27,9 +27,12 @@
 // deployment except during the one-time nginx bootstrap. An empty list fails
 // unless nginx is being bootstrapped or its helper image is changing and the
 // observed gap stays within the measured allowance. A server that ran alone before the deployment cannot hand over,
-// and then the result is only stated. The result is also only stated when
-// doco-cd applied nothing (outcome `stale` or `unchanged`): no deployment step
-// ran, so a proxy that left the list left on its own. During an nginx binary upgrade, old proxy
+// and then the result is only stated. The result is also only stated when the
+// outcome of deploy.mjs is `stale` or `unchanged`, the cases where doco-cd
+// applied nothing: `unchanged` is doco-cd skipping the deployment, which also
+// covers its poll applying the commit first and a re-run of a deployment that
+// applied before, and for those the watcher still compares and reports the
+// missing proxies but does not fail, and `check` skips `proxies reconnected`. During an nginx binary upgrade, old proxy
 // WebSockets reconnect after the old workers drain; only this proxy-list gap
 // may use the allowance. HTTP failures during routine upgrades stay fatal.
 //
@@ -40,7 +43,8 @@
 //   3. /_infra/revision equals the revision of this commit (nginx accepted it);
 //   4. wss://webauth.courses/ws/browser-signal opens and stays open;
 //   5. every proxy connected before is listed again within 120 s, unless doco-cd
-//      applied nothing (outcome `stale` or `unchanged`), when this only states so;
+//      applied nothing (outcome `stale` or `unchanged`), when it is skipped
+//      and says so, without asking the pool (the workflow does not run `check` for `stale`);
 //   6. the droplet has room for the next server image (see `disk` below).
 // It retries each check until DEADLINE_MS, so a container that is still starting
 // is waited for, and it writes the time each check took into the job summary.
@@ -69,8 +73,9 @@ function outcome() {
   }
 }
 
-// `stale` and `unchanged` apply nothing, so nothing that a deployment does can
-// have caused a proxy to leave the list.
+// `stale` and `unchanged` are the outcomes of deploy.mjs where doco-cd applied
+// nothing in this run; `unchanged` also covers a skip because its poll or an
+// earlier attempt applied the commit. The pool checks trust that verdict.
 const nothingApplied = () => ["stale", "unchanged"].includes(outcome());
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -200,8 +205,8 @@ const checks = (before) => [
   }],
   ["signalling WebSocket", () => holdWebSocket(`${SITE.replace(/^http/, "ws")}/ws/browser-signal`)],
   ["proxies reconnected", async () => {
-    const now = new Set(await proxies());
     if (nothingApplied()) return console.log("doco-cd applied nothing, so proxies are not compared");
+    const now = new Set(await proxies());
     const missing = before.filter((id) => !now.has(id));
     if (missing.length) throw new Error(`not reconnected yet: ${missing.join(", ")}`);
   }],

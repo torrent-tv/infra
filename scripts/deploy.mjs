@@ -10,9 +10,12 @@
 // Outputs: `outcome` = stale | applied | unchanged | unknown.
 //   stale     — `production` already went past this commit; nothing was done.
 //   applied   — doco-cd reported the deployment succeeded.
-//   unchanged — doco-cd found `production` already applied (its poll got there
-//               first, or this is a re-run); doco-cd applied nothing, so the proxy
-//               checks of verify-site.mjs state what they saw and do not fail.
+//   unchanged — doco-cd skipped the deployment the webhook asked for, so it
+//               applied nothing in this run. That covers `production` already applied by doco-cd's poll, and a
+//               re-run of a deployment whose earlier attempt applied. The
+//               verdict is doco-cd's: the watcher of verify-site.mjs states
+//               what it saw and does not fail, `proxies reconnected` is
+//               skipped and says so, and the page check does not run.
 //   unknown   — doco-cd lost the run (restarted); the site checks decide.
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
