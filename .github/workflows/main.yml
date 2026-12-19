@@ -587,8 +587,10 @@ jobs:
         # While the deployment is applied, the watcher asks for the list of
         # proxies as a connecting page would; with two server slots a failed
         # answer or an empty list fails the job, but only when something was
-        # applied: when doco-cd applied nothing (`stale`, `unchanged`) it only
-        # states what it saw (verify-site.mjs, torrent-tv/meta#94, #521).
+        # applied: when `deploy.mjs` reports `stale` or `unchanged` (doco-cd
+        # applied nothing in this run; `unchanged` also covers a skip after its
+        # poll or an earlier attempt applied) it only states what it saw
+        # (verify-site.mjs, torrent-tv/meta#94, #521).
         # doco-cd reports done once the new slot runs, but the server's handover
         # ends later — after 610 s once (torrent-tv/meta#140) — so the watcher
         # also covers the wait for that handover to end.
@@ -613,7 +615,7 @@ jobs:
         run: node scripts/verify-site.mjs check "$RUNNER_TEMP/proxies-before.json"
 
       - name: Page after the deployment
-        # Nothing applied means no page changed, and the check needs a listed proxy.
+        # `stale` and `unchanged`: doco-cd applied nothing in this run, and the check needs a listed proxy.
         if: steps.configured.outputs.on == 'true' && steps.deploy.outputs.outcome != 'stale' && steps.deploy.outputs.outcome != 'unchanged'
         run: |
           # This job runs no `npm ci`, so the exact version is named here (Security rule 6). 1.65.0 is

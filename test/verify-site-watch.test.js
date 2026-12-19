@@ -336,7 +336,7 @@ for (const outcome of ["applied", "unknown", null]) {
 }
 
 for (const outcome of ["unchanged", "stale"]) {
-  test(`check does not read the proxy list when doco-cd's outcome was ${outcome}, so a failed answer of the pool passes`, { todo: "AC-5", timeout: CASE_TIMEOUT_MS }, async () => {
+  test(`check does not read the proxy list when doco-cd's outcome was ${outcome}, so a failed answer of the pool passes`, { timeout: CASE_TIMEOUT_MS }, async () => {
     const { output } = await checked({ outcome, pool: BAD_GATEWAY });
     assert.ok(output.includes("ok: proxies reconnected"), output);
     assert.equal(output.includes("::error::proxies reconnected"), false, output);
