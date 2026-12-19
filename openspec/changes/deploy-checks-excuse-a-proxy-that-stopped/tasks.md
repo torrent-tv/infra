@@ -5,25 +5,25 @@ Parent: torrent-tv/meta#522, "Plan 2". Branch `fix/ttv-522-excuse-a-proxy-that-s
 
 ## 1. Code
 
-- [ ] 1.1 `scripts/proxy-pool.mjs`: `readPool(site)` (one GET with the cache-busting of `verify-site.mjs`, the status
+- [x] 1.1 `scripts/proxy-pool.mjs`: `readPool(site)` (one GET with the cache-busting of `verify-site.mjs`, the status
       check `proxy health answered <status>`, the listed ids and the own stops), `unexplained(before, pool)`,
       `stoppedAlone(pool)`. Only `ownStop === true` with an integer `code` is evidence; a missing or non-array `left`,
       a non-object entry and any other value are no evidence.
-- [ ] 1.2 `scripts/verify-site.mjs`: `proxies()` reads through `readPool` and still returns the ids; `watch` counts an
+- [x] 1.2 `scripts/verify-site.mjs`: `proxies()` reads through `readPool` and still returns the ids; `watch` counts an
       answer as empty only when the list is empty and `unexplained(before, pool)` is not empty, counts the explained
       proxies per id and adds `<id> left by its own stop (code <n>), missing from <count>` to the text; `check` entry
       `proxies reconnected` fails on `unexplained` only and prints a line naming the proxies that left by their own stop;
       the header comment states the rule. Nothing from a `left` entry is printed but the integer code of an id of the
       before list.
-- [ ] 1.3 `scripts/verify-page.mjs`: import `stoppedAlone`; before the throw on `proxies < 1`, return with a stated line
+- [x] 1.3 `scripts/verify-page.mjs`: import `stoppedAlone`; before the throw on `proxies < 1`, return with a stated line
       (`left by its own stop`) when it holds. The script reads the same endpoint.
-- [ ] 1.4 `.github/workflows/main.yml`: a step in job `checks` (`if: matrix.head`, after the step of
+- [x] 1.4 `.github/workflows/main.yml`: a step in job `checks` (`if: matrix.head`, after the step of
       `test/verify-site-watch.test.js`) runs `node --test test/proxy-pool.test.js`; the comments above
       `Move production and apply` and `Page after the deployment` state the rule.
-- [ ] 1.5 `README.md` ("How a change reaches the droplet" item 5, "Two server slots") states the rule with the words
+- [x] 1.5 `README.md` ("How a change reaches the droplet" item 5, "Two server slots") states the rule with the words
       `left by its own stop`, each sentence checked against the scripts.
-- [ ] 1.6 A changeset for `"torrent-tv-infra"` (patch, `.changeset/`, lower-case file name).
-- [ ] 1.7 Remove the `todo` markers of the tests in the commit that makes them pass.
+- [x] 1.6 A changeset for `"torrent-tv-infra"` (patch, `.changeset/`, lower-case file name).
+- [x] 1.7 Remove the `todo` markers of the tests in the commit that makes them pass.
 
 ## 2. Test plan
 
