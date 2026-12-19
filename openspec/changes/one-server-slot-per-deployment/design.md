@@ -179,9 +179,9 @@ then start with the other slot.
    fails (never passes) when the command does not answer.
 5. Secrets are interpolated from the host's environment, so a changed secret value recreates both slots without
    a commit that shows it; out of scope (proposal).
-6. Read, not run: with both slots at the same version, as after step 1 of the two-step way, `verify-site.mjs
-   handover` (`handoverVerdict` takes the first report whose `version` equals the pinned one) can name the slot
-   that stands by as the target and fail with "the slot running <version> stands by while the other serves",
-   depending on which slot answered `/healthz` first. This change does not edit `verify-site.mjs` (meta#522
-   changes it); whether the first step of the two-step way passes the handover wait has to be settled there
-   or by a real run.
+6. Read from `scripts/handover-verdict.mjs`: with both slots at the same version, as after step 1 of the two-step
+   way, `handoverVerdict` takes the first report whose `version` equals the pinned one, so the slot that stands by
+   can be named the target and the handover wait fails with "the slot running <version> stands by while the other
+   serves", depending on which slot answered `/healthz` first. `handover-verdict.mjs` is not `verify-site.mjs`
+   (meta#522 does not change it). Resolved in this change by AC-14: among the reports of the pinned version the one
+   that does not stand by is the target.
