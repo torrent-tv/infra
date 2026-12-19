@@ -45,7 +45,8 @@
 // passes `proxies reconnected` and states it too, without waiting for it. Every other missing proxy
 // (`left` absent, as on a server older than the field, `ownStop` false or not `true`, another id)
 // keeps the rule above, including the nginx allowances. Only ids from the `before` list and integer
-// codes are printed, never text the server sent (`proxy-pool.mjs`).
+// codes are printed, never text the server sent, and an id only after a fixed prefix and with its
+// control characters written out (`printable` of `proxy-pool.mjs`).
 //
 // `check` reads the expected server version from docker-compose.yml and the expected
 // nginx revision from nginx/revision.common, and verifies on the live sites:
@@ -63,7 +64,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 import { handoverVerdict } from "./handover-verdict.mjs";
-import { readPool, unexplained } from "./proxy-pool.mjs";
+import { get, printable, readPool, unexplained } from "./proxy-pool.mjs";
 
 const SITE = process.env.SITE ?? "https://webauth.courses";
 const DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 120_000);
@@ -92,8 +93,6 @@ function outcome() {
 const nothingApplied = () => ["stale", "unchanged"].includes(outcome());
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const nocache = (url) => `${url}${url.includes("?") ? "&" : "?"}verify=${Date.now()}`;
-const get = (url) => fetch(nocache(url), { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
 
 const proxies = async () => (await readPool(SITE)).ids;
 
@@ -217,9 +216,9 @@ const checks = (before) => [
     if (nothingApplied()) return console.log("doco-cd applied nothing, so proxies are not compared");
     const pool = await readPool(SITE);
     const missing = unexplained(before, pool);
-    if (missing.length) throw new Error(`not reconnected yet: ${missing.join(", ")}`);
+    if (missing.length) throw new Error(`not reconnected yet: ${missing.map(printable).join(", ")}`);
     for (const id of before) {
-      if (pool.ownStops.has(id) && !pool.ids.includes(id)) console.log(`${id} left by its own stop (code ${pool.ownStops.get(id)}) and is not listed again; not a failure`);
+      if (pool.ownStops.has(id) && !pool.ids.includes(id)) console.log(`proxies reconnected: ${printable(id)} left by its own stop (code ${pool.ownStops.get(id)}) and is not listed again; not a failure`);
     }
   }],
   ["disk space", async () => console.log(`disk: ${await diskSpace()}`)],
@@ -296,8 +295,8 @@ async function watch(before) {
   }
   const idle = nothingApplied();
   const absent = [...missing.keys()].flatMap((id) => [
-    missing.get(id) > 0 ? `${id} missing from ${missing.get(id)}` : null,
-    leftAlone.get(id).count > 0 ? `${id} left by its own stop (code ${leftAlone.get(id).code}), missing from ${leftAlone.get(id).count}` : null,
+    missing.get(id) > 0 ? `${printable(id)} missing from ${missing.get(id)}` : null,
+    leftAlone.get(id).count > 0 ? `${printable(id)} left by its own stop (code ${leftAlone.get(id).code}), missing from ${leftAlone.get(id).count}` : null,
   ]).filter(Boolean);
   const problems = samples.failed > 0 || samples.empty > 0;
   const text = [
