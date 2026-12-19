@@ -312,13 +312,20 @@ its tunnels (a proxy that does not follow moves is missing for its 5 s reconnect
 
 To change the environment in two pull requests:
 
-1. `GET /healthz` names the slot that serves in `instance.slot`; the other one stands by. Pull
-   request 1 puts the new value in the `environment` of the slot that stands by, below the
-   `<<: *server-environment` merge, so the slot's own entry wins. Only that slot is recreated; it
-   takes over from the serving one, and the roles swap.
-2. When the `deploy` job of pull request 1 has ended, pull request 2 moves the value into
-   `x-server-environment` and deletes the slot's own entry. The merged environment of the first
-   slot does not change, so only the other slot, which now stands by, is recreated and hands over.
+1. `GET /healthz` names the slot that serves in `instance.slot` and its version in `version`; the
+   other slot stands by. Pull request 1 changes the slot that stands by only: it puts the new value
+   in that slot's own `environment`, below the `<<: *server-environment` merge, so the slot's own
+   entry wins, and sets its `image` line to the image the serving slot runs (same tag and digest).
+   The image line is needed because a restarted instance takes over from a serving peer only when its
+   version is not older than the peer's, and otherwise stands by (`decideOnPeer` in the server); the
+   slot that stands by normally runs the older version (a release is written into it, it takes over,
+   and the previous version stays behind), so without the image line it would stand by again and no
+   handover would happen. At the same version it takes over, and the roles swap.
+2. When the `deploy` job of pull request 1 has ended, read `/healthz` again. Pull request 2 moves the
+   value into `x-server-environment` and deletes the slot's own entry. The slot that now serves has
+   the same merged environment as before, so it is not recreated; only the other slot, which now
+   stands by, is recreated. Both slots run the same version, so it takes over, and the roles swap
+   again.
 
 When a check refuses a change that is already on `main` (the deploy check refuses after the merge,
 for example because a release swapped the roles in between), `production` stays where it is and
