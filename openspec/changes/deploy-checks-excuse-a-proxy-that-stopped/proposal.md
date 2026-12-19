@@ -32,7 +32,8 @@ every other loss.
   as before.
 - `verify-page.mjs`: when the pool is empty and `stoppedAlone(pool)` holds, it states that the page cannot be checked
   while the proxies are away and does not fail.
-- Only ids of the before list and integer codes are printed; the close `reason` and any other text of a `left` entry
+- Only ids of the before list and integer codes are printed, an id only after a fixed prefix and with no line break
+  of its own (an id such as `::error::boom` would otherwise start a GitHub Actions log command); the close `reason` and any other text of a `left` entry
   never reach the output.
 - `main.yml`: job `checks` runs `node --test test/proxy-pool.test.js`; the comments above `Move production and apply`
   and `Page after the deployment` state the rule. `README.md` ("How a change reaches the droplet" item 5 and

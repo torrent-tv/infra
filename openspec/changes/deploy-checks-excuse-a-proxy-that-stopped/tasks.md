@@ -92,6 +92,12 @@ Positive (the behaviour the ACs ask for; these carry `todo`):
    and a second one with an integer code), next to the own stop of `proxy-1`: the own stop is stated, no line starts with
    `::error::injected`, and `injected` is nowhere in the output. A `left` entry of an id in `before` with a code
    `"1000\n::error::injected"` is ignored: that proxy is the failure, and none of the text is printed.
+   No output line of `watch` or `check` starts with text taken from an id or from `left`: the id is printed only after
+   a fixed prefix. Ids `::error::boom` and `::stop-commands::x` (a log command) and `"a\n::error::boom"` (a line break
+   would start a line of its own) are in `before`, each as an own stop and, for the line break, also as a missing proxy
+   without evidence: no output line starts with `::` but the fixed ones (`::error::during the deployment:`,
+   `::error::proxies reconnected: not reconnected yet:`, and the `::error::disk space:` of the stub). `check` cannot
+   exit 0 on the stub (its disk check fails), so its cases look at the lines, not the status.
 
 Negative (the expected error is stated; these pass on the unchanged script and guard it, so they carry no `todo`):
 1. AC-8: `outcome=applied`, `before` = `proxy-1`, pool empty, each of these `left`: absent; `{ code: 1006, ownStop: false }`;
@@ -130,7 +136,9 @@ README text (AC-13, 2.2 item 4).
    `left by its own stop (code <n>)` while the list is not empty); AC-8 (two proxies) the error names `proxy-1 missing
    from`; AC-10 `::error::proxies reconnected: not reconnected yet: proxy-1` instead of `ok: proxies reconnected`, and
    `proxy-1, proxy-2` instead of `proxy-2`; AC-11 `scripts/proxy-pool.mjs exports readPool` (the module does not
-   exist) and no `stoppedAlone` in `verify-page.mjs`; AC-12 the own stop of `proxy-1` is not stated. The 22 unmarked
+   exist) and no `stoppedAlone` in `verify-page.mjs`; AC-12 the own stop of `proxy-1` is not stated, and a line of `check` or `watch` starts with
+   `::error::boom` or `::stop-commands::x` (an id) or with the text after a line break of an id (5 more tests; the `watch` case with a log-command id passes today because its line starts with
+   `during the deployment:`, so it is a guard). The 23 unmarked
    guards (AC-8, AC-9, AC-10) pass on the unchanged script, because they describe behaviour the change must keep; each was
    shown to fail under a mutation of a reference implementation. AC-9 is also every case of
    `test/verify-site-watch.test.js` that exists on `origin/main` (30), unchanged.
