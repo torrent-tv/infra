@@ -5,6 +5,7 @@
 #
 #   bash scripts/check.sh tools | pins | images | compose | nginx | nginx-upgrade
 #   bash scripts/check.sh revision <base-commit> [<head-commit>]
+#   bash scripts/check.sh slot-change <base-commit> [<head-commit>]
 #   bash scripts/check.sh copies | changeset-format [<base> [<head>]]   (a pull request; main.yml)
 #   bash scripts/check.sh changesets-selftest
 #   bash scripts/check.sh yq-install
@@ -118,6 +119,16 @@ revision() {
   local base=${1:-} head=${2:-HEAD}
   if [ -n "$base" ] && ! [[ "$base" =~ ^0+$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
     node scripts/check-nginx-revision.mjs "$base..$(git rev-parse "$head")"
+  fi
+}
+
+slot_change() {
+  # doco-cd recreates both server slots at once when one move changes both.
+  local base=${1:-} head=${2:-HEAD}
+  if [ -n "$base" ] && ! [[ "$base" =~ ^0+$ ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+    node scripts/check-slot-change.mjs "$base..$(git rev-parse "$head")"
+  else
+    echo "skip: no base commit to compare the server slots with"
   fi
 }
 
@@ -1198,6 +1209,7 @@ case "${1:-}" in
   nginx) nginx ;;
   nginx-upgrade) nginx_upgrade ;;
   revision) revision "${2:-}" "${3:-HEAD}" ;;
+  slot-change) slot_change "${2:-}" "${3:-HEAD}" ;;
   copies) copies "${2:-origin/main}" "${3:-HEAD}" ;;
   changeset-format) changeset_format "${2:-origin/main}" "${3:-HEAD}" ;;
   changesets-selftest) changesets_selftest ;;
@@ -1208,5 +1220,5 @@ case "${1:-}" in
   commit-msg-bot) commit_msg_bot "${2:-.github/workflows/dependencies.yml}" ;;
   workflow-selftest) workflow_selftest ;;
   all) tools && pins && workflow_pins && workflow_tokens && workflow_refs && commit_msg_bot && images && compose && nginx && nginx_upgrade ;;
-  *) echo "usage: bash scripts/check.sh tools|pins|images|compose|nginx|nginx-upgrade|revision <base> [<head>]|copies [<base> [<head>]]|changeset-format [<base> [<head>]]|changesets-selftest|yq-install|workflow-pins|workflow-tokens|workflow-refs|commit-msg-bot|workflow-selftest|all" >&2; exit 2 ;;
+  *) echo "usage: bash scripts/check.sh tools|pins|images|compose|nginx|nginx-upgrade|revision <base> [<head>]|slot-change <base> [<head>]|copies [<base> [<head>]]|changeset-format [<base> [<head>]]|changesets-selftest|yq-install|workflow-pins|workflow-tokens|workflow-refs|commit-msg-bot|workflow-selftest|all" >&2; exit 2 ;;
 esac

@@ -259,6 +259,8 @@ jobs:
         run: bash scripts/check.sh nginx-upgrade
       - name: A change under nginx/ raises the revision
         run: bash scripts/check.sh revision "$BASE_SHA" HEAD
+      - name: A step changes at most one server slot
+        run: bash scripts/check.sh slot-change "$BASE_SHA" HEAD
       - name: Dependencies are pinned exactly
         run: bash scripts/check.sh pins
       # The workflow files are checked like any other code: exact versions, the tokens each job holds,
@@ -279,6 +281,9 @@ jobs:
       - name: yq-install installs the pinned yq and refuses a wrong digest
         if: matrix.head
         run: node --test test/check-yq-install.test.js
+      - name: The slot check refuses what it should
+        if: matrix.head
+        run: node --test test/check-slot-change.test.js
       - name: The deploy watcher states and does not fail when nothing was applied
         if: matrix.head
         run: node --test test/verify-site-watch.test.js
@@ -535,6 +540,14 @@ jobs:
       - name: Node and npm are the pinned versions
         if: steps.configured.outputs.on == 'true'
         run: bash scripts/check.sh tools
+
+      # Before anything touches the droplet: a move that changes both server slots, or the slot that
+      # serves, is refused here (README, "Changing the servers' environment").
+      - name: The deployment changes at most one server slot
+        if: steps.configured.outputs.on == 'true'
+        run: |
+          git fetch -q origin +refs/heads/production:refs/remotes/origin/production
+          node scripts/check-slot-change.mjs --serving "refs/remotes/origin/production..$GITHUB_SHA"
 
       - name: Proxies connected before
         if: steps.configured.outputs.on == 'true'

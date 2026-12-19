@@ -215,7 +215,7 @@ function leftInTmp(tmp) {
 // AC-1: the incident is refused
 
 describe("AC-1: the incident is refused", { concurrency: true }, () => {
-  test("a move that changes the shared environment is refused, naming both slots", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("a move that changes the shared environment is refused, naming both slots", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS, { extraFiles: { "README.md": "scratch, edited\n", "docker-compose.local.yml": "services: {}\n" } });
     const { status, output } = await runScript(dir, [range]);
     assert.equal(status, 1, output);
@@ -224,7 +224,7 @@ describe("AC-1: the incident is refused", { concurrency: true }, () => {
     assert.ok(error.includes("server-a") && error.includes("server-b"), `the error names both slots: ${error}`);
   });
 
-  test(`${INCIDENT}, the commit of the 2026-12-16 incident, is refused, naming both slots`, { timeout: CASE_TIMEOUT_MS, todo: "AC-1", skip: missingHistory(INCIDENT) }, async () => {
+  test(`${INCIDENT}, the commit of the 2026-12-16 incident, is refused, naming both slots`, { timeout: CASE_TIMEOUT_MS, skip: missingHistory(INCIDENT) }, async () => {
     const { status, output } = await runScript(INFRA, [`${INCIDENT}^..${INCIDENT}`]);
     assert.equal(status, 1, output);
     const error = lineStarting(output, ERROR_PREFIX);
@@ -232,7 +232,7 @@ describe("AC-1: the incident is refused", { concurrency: true }, () => {
     assert.ok(error.includes("server-a") && error.includes("server-b"), `the error names both slots: ${error}`);
   });
 
-  test("the refusal says that doco-cd then recreates both slots at once and where the two-step way is written", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("the refusal says that doco-cd then recreates both slots at once and where the two-step way is written", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS);
     const { status, output } = await runScript(dir, [range]);
     assert.equal(status, 1, output);
@@ -242,7 +242,7 @@ describe("AC-1: the incident is refused", { concurrency: true }, () => {
     assert.match(error, /README/, `the error points to the README: ${error}`);
   });
 
-  test("the first line of the output is the Compose version that computed the hashes", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("the first line of the output is the Compose version that computed the hashes", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS);
     const version = composeVersion();
     assert.notEqual(version, "", "docker compose is installed");
@@ -255,7 +255,7 @@ describe("AC-1: the incident is refused", { concurrency: true }, () => {
 // AC-2: one slot passes
 
 describe("AC-2: a move that changes one slot passes", { concurrency: true }, () => {
-  test(`${RELEASE}, a server release, passes and says which slot changed`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2", skip: missingHistory(RELEASE) }, async () => {
+  test(`${RELEASE}, a server release, passes and says which slot changed`, { timeout: CASE_TIMEOUT_MS, skip: missingHistory(RELEASE) }, async () => {
     const { status, output } = await runScript(INFRA, [`${RELEASE}^..${RELEASE}`]);
     assert.equal(status, 0, output);
     assert.equal(lineStarting(output, "::error"), undefined, output);
@@ -269,7 +269,7 @@ describe("AC-2: a move that changes one slot passes", { concurrency: true }, () 
     ["a", "the image of server-a", { imageA: 2 }],
     ["b", "the image of server-b", { imageB: 2 }],
   ]) {
-    test(`${what} passes and the output names server-${slot}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+    test(`${what} passes and the output names server-${slot}`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(changed);
       const { status, output } = await runScript(dir, [range]);
       assert.equal(status, 0, output);
@@ -279,7 +279,7 @@ describe("AC-2: a move that changes one slot passes", { concurrency: true }, () 
     });
   }
 
-  test("a key added to x-server-environment is refused, naming both slots", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test("a key added to x-server-environment is refused, naming both slots", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS);
     const { status, output } = await runScript(dir, [range]);
     assert.equal(status, 1, output);
@@ -287,7 +287,7 @@ describe("AC-2: a move that changes one slot passes", { concurrency: true }, () 
     assert.ok(error.includes("server-a") && error.includes("server-b"), `the error names both slots: ${output}`);
   });
 
-  test("the temporary directory of a passing run is removed", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test("the temporary directory of a passing run is removed", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.a);
     const tmp = newDirectory("tmp");
     const { status, output } = await runScript(dir, [range], { TMPDIR: tmp });
@@ -296,7 +296,7 @@ describe("AC-2: a move that changes one slot passes", { concurrency: true }, () 
     assert.deepEqual(leftInTmp(tmp), []);
   });
 
-  test("the temporary directory of a refusing run is removed", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test("the temporary directory of a refusing run is removed", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS);
     const tmp = newDirectory("tmp");
     const { status, output } = await runScript(dir, [range], { TMPDIR: tmp });
@@ -316,7 +316,7 @@ describe("AC-3: it follows the hash doco-cd's recreate rests on", { concurrency:
     ["a file under nginx/", {}, { "nginx/default.conf": "server { listen 80; }\n", "nginx/revision.common": 'return 200 "2\\n";\n' }],
     ["the image of the nginx service", { nginxImage: 2 }, {}],
   ]) {
-    test(`${what} changes no slot: exit 0 and "${NO_CHANGE}"`, { timeout: CASE_TIMEOUT_MS, todo: "AC-3" }, async () => {
+    test(`${what} changes no slot: exit 0 and "${NO_CHANGE}"`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(changed, { extraFiles });
       const { status, output } = await runScript(dir, [range]);
       assert.equal(status, 0, output);
@@ -329,7 +329,7 @@ describe("AC-3: it follows the hash doco-cd's recreate rests on", { concurrency:
     ["stop_grace_period in x-server", { stopGrace: "30s" }],
     ["the images of both slots", { imageA: 2, imageB: 2 }],
   ]) {
-    test(`an edit of ${what} is refused, naming both slots`, { timeout: CASE_TIMEOUT_MS, todo: "AC-3" }, async () => {
+    test(`an edit of ${what} is refused, naming both slots`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(changed);
       const { status, output } = await runScript(dir, [range]);
       assert.equal(status, 1, output);
@@ -338,7 +338,7 @@ describe("AC-3: it follows the hash doco-cd's recreate rests on", { concurrency:
     });
   }
 
-  test("moving a key from one slot's own environment into x-server-environment changes the other slot only", { timeout: CASE_TIMEOUT_MS, todo: "AC-3" }, async () => {
+  test("moving a key from one slot's own environment into x-server-environment changes the other slot only", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits({ shared: { FEATURE: "on" }, ownB: {} }, { base: { ownB: { FEATURE: "on" } } });
     const { status, output } = await runScript(dir, [range]);
     assert.equal(status, 0, output);
@@ -351,7 +351,7 @@ describe("AC-3: it follows the hash doco-cd's recreate rests on", { concurrency:
 // AC-4: the merge base
 
 describe("AC-4: the move is what the head has beyond the merge base", { concurrency: true }, () => {
-  test("a range whose head the base already contains changes no slot", { timeout: CASE_TIMEOUT_MS, todo: "AC-4" }, async () => {
+  test("a range whose head the base already contains changes no slot", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from, to } = twoCommits(BOTH_SLOTS);
     const { status, output } = await runScript(dir, [`${to}..${from}`]);
     assert.equal(status, 0, output);
@@ -369,21 +369,21 @@ describe("AC-4: the move is what the head has beyond the merge base", { concurre
     return { dir, fork, main, branch };
   }
 
-  test("a branch behind main whose own change touches one slot passes, though main changed both", { timeout: CASE_TIMEOUT_MS, todo: "AC-4" }, async () => {
+  test("a branch behind main whose own change touches one slot passes, though main changed both", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, main, branch } = behindMain(BOTH_SLOTS, ONE_SLOT.a);
     const { status, output } = await runScript(dir, [`${main}..${branch}`]);
     assert.equal(status, 0, output);
     assert.ok(output.includes("server-a"), `the slot the branch changes is named: ${output}`);
   });
 
-  test("a branch behind main whose own change touches both slots is refused, though main changed one", { timeout: CASE_TIMEOUT_MS, todo: "AC-4" }, async () => {
+  test("a branch behind main whose own change touches both slots is refused, though main changed one", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, main, branch } = behindMain(ONE_SLOT.b, BOTH_SLOTS);
     const { status, output } = await runScript(dir, [`${main}..${branch}`]);
     assert.equal(status, 1, output);
     assert.ok(lineStarting(output, ERROR_PREFIX), output);
   });
 
-  test("a base that has no docker-compose.yml compares nothing and passes", { timeout: CASE_TIMEOUT_MS, todo: "AC-4" }, async () => {
+  test("a base that has no docker-compose.yml compares nothing and passes", { timeout: CASE_TIMEOUT_MS }, async () => {
     const dir = repository();
     const from = commit(dir, "first", { "README.md": "scratch\n" });
     const to = commit(dir, "compose", { "docker-compose.yml": compose(BOTH_SLOTS) });
@@ -398,7 +398,7 @@ describe("AC-4: the move is what the head has beyond the merge base", { concurre
 // AC-5: no silent pass
 
 describe("AC-5: no silent pass", { concurrency: true }, () => {
-  test("the script fails on a range whose commits do not exist and names it", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("the script fails on a range whose commits do not exist and names it", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir } = twoCommits(NO_SLOT);
     const { status, output } = await runScript(dir, [`${UNKNOWN_SHA}..HEAD`]);
     assert.notEqual(status, 0, output);
@@ -406,7 +406,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.doesNotMatch(output, /no server slot changes|nothing is compared/i, output);
   });
 
-  test("the script fails with docker's own message when docker fails", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("the script fails with docker's own message when docker fails", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.a);
     const { status, output } = await runScript(dir, [range], { PATH: fakeDocker(DOCKER_FAILS) });
     assert.notEqual(status, 0, output);
@@ -414,7 +414,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.doesNotMatch(output, /no server slot changes/, output);
   });
 
-  test("the script fails with docker's own message when only config --hash fails", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("the script fails with docker's own message when only config --hash fails", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(NO_SLOT);
     const { status, output } = await runScript(dir, [range], { PATH: fakeDocker(CONFIG_FAILS) });
     assert.notEqual(status, 0, output);
@@ -427,7 +427,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     ["an unknown base", UNKNOWN_SHA],
     ["an empty base", ""],
   ]) {
-    test(`check.sh slot-change with ${what} exits 0 with one skip line and never runs docker`, { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+    test(`check.sh slot-change with ${what} exits 0 with one skip line and never runs docker`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir } = twoCommits(BOTH_SLOTS);
       withScripts(dir);
       const { status, output } = await runCheck(dir, ["slot-change", base, "HEAD"], { PATH: fakeDocker(DOCKER_FAILS) });
@@ -438,7 +438,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     });
   }
 
-  test("check.sh slot-change fails when docker fails and does not print a pass", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("check.sh slot-change fails when docker fails and does not print a pass", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from } = twoCommits(ONE_SLOT.a);
     withScripts(dir);
     const { status, output } = await runCheck(dir, ["slot-change", from, "HEAD"], { PATH: fakeDocker(DOCKER_FAILS) });
@@ -447,7 +447,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.doesNotMatch(output, /no server slot changes|skip/i, output);
   });
 
-  test("check.sh slot-change refuses a base..HEAD that changes both slots", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("check.sh slot-change refuses a base..HEAD that changes both slots", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from } = twoCommits(BOTH_SLOTS);
     withScripts(dir);
     const { status, output } = await runCheck(dir, ["slot-change", from, "HEAD"]);
@@ -455,7 +455,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.ok(lineStarting(output, ERROR_PREFIX), output);
   });
 
-  test("check.sh slot-change compares the base with the head it is given, not with HEAD", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("check.sh slot-change compares the base with the head it is given, not with HEAD", { timeout: CASE_TIMEOUT_MS }, async () => {
     const dir = repository();
     const first = commit(dir, "base", { "docker-compose.yml": compose() });
     const second = commit(dir, "one slot", { "docker-compose.yml": compose(ONE_SLOT.a) });
@@ -467,7 +467,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.equal(lineStarting(output, "::error"), undefined, output);
   });
 
-  test("check.sh slot-change compares the base with HEAD when no head is given", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("check.sh slot-change compares the base with HEAD when no head is given", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from } = twoCommits(BOTH_SLOTS);
     withScripts(dir);
     const { status, output } = await runCheck(dir, ["slot-change", from]);
@@ -475,7 +475,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.ok(lineStarting(output, ERROR_PREFIX), output);
   });
 
-  test("check.sh slot-change passes a base..HEAD that changes one slot and names it", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, async () => {
+  test("check.sh slot-change passes a base..HEAD that changes one slot and names it", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from } = twoCommits(ONE_SLOT.b);
     withScripts(dir);
     const { status, output } = await runCheck(dir, ["slot-change", from, "HEAD"]);
@@ -483,7 +483,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.ok(output.includes("server-b"), output);
   });
 
-  test("check.sh lists slot-change in its usage line and in its header", { timeout: CASE_TIMEOUT_MS, todo: "AC-5" }, () => {
+  test("check.sh lists slot-change in its usage line and in its header", { timeout: CASE_TIMEOUT_MS }, () => {
     const result = spawnSync("/bin/bash", [CHECK_SH, "no-such-subcommand"], { cwd: INFRA, env: environment(), encoding: "utf8", timeout: 30_000 });
     assert.equal(result.status, 2);
     assert.match(result.stderr, /\bslot-change <base/);
@@ -491,7 +491,7 @@ describe("AC-5: no silent pass", { concurrency: true }, () => {
     assert.match(header, /^#\s+bash scripts\/check\.sh slot-change <base/m, "the header list has the subcommand");
   });
 
-  test("check.sh all does not run slot-change: it needs a base commit", { timeout: CASE_TIMEOUT_MS, todo: "AC-8" }, () => {
+  test("check.sh all does not run slot-change: it needs a base commit", { timeout: CASE_TIMEOUT_MS }, () => {
     const all = sourceOf("scripts/check.sh").split("\n").find((line) => /^\s*all\)/.test(line));
     assert.ok(all, "the `all)` branch of check.sh");
     assert.doesNotMatch(all, /slot/);
@@ -556,7 +556,7 @@ const DEADLINE_SMALL = { VERIFY_DEADLINE_MS: "1" };
 
 describe("AC-9: a changed slot that serves is refused", { concurrency: true }, () => {
   for (const slot of SLOTS) {
-    test(`with server-${slot} changed and slot ${slot} serving, --serving exits 1 and names server-${slot} and that it serves`, { timeout: CASE_TIMEOUT_MS, todo: "AC-9" }, async () => {
+    test(`with server-${slot} changed and slot ${slot} serving, --serving exits 1 and names server-${slot} and that it serves`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(ONE_SLOT[slot]);
       const { status, output, requests } = await servingRun({ dir, range, answers: [healthz(slot, "serving")] });
       assert.equal(status, 1, output);
@@ -567,7 +567,7 @@ describe("AC-9: a changed slot that serves is refused", { concurrency: true }, (
     });
   }
 
-  test("the script asks /healthz with Cache-Control: no-cache and a cache-busting query", { timeout: CASE_TIMEOUT_MS, todo: "AC-9" }, async () => {
+  test("the script asks /healthz with Cache-Control: no-cache and a cache-busting query", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.b);
     const { requests } = await servingRun({ dir, range, answers: [healthz("b", "serving")] });
     assert.ok(requests.length >= 1, "the script asked");
@@ -578,7 +578,7 @@ describe("AC-9: a changed slot that serves is refused", { concurrency: true }, (
     assert.equal(request.headers["cache-control"], "no-cache");
   });
 
-  test("an answer that is not conclusive is followed by another request until one is", { timeout: CASE_TIMEOUT_MS, todo: "AC-9" }, async () => {
+  test("an answer that is not conclusive is followed by another request until one is", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.a);
     const { status, output, requests } = await servingRun({ dir, range, answers: [healthz("b", "standby"), healthz("a", "serving")] });
     assert.equal(status, 1, output);
@@ -596,7 +596,7 @@ describe("AC-10: a changed slot that stands by passes", { concurrency: true }, (
       [`slot ${other(slot)} serving`, healthz(other(slot), "serving")],
       [`slot ${slot} standing by`, healthz(slot, "standby")],
     ]) {
-      test(`with server-${slot} changed and ${what}, --serving exits 0 without a warning`, { timeout: CASE_TIMEOUT_MS, todo: "AC-10" }, async () => {
+      test(`with server-${slot} changed and ${what}, --serving exits 0 without a warning`, { timeout: CASE_TIMEOUT_MS }, async () => {
         const { dir, range } = twoCommits(ONE_SLOT[slot]);
         const { status, output, requests } = await servingRun({ dir, range, answers: [answer] });
         assert.equal(status, 0, output);
@@ -607,7 +607,7 @@ describe("AC-10: a changed slot that stands by passes", { concurrency: true }, (
     }
   }
 
-  test("an answer that is not conclusive is followed by another request, and a standby answer then passes", { timeout: CASE_TIMEOUT_MS, todo: "AC-10" }, async () => {
+  test("an answer that is not conclusive is followed by another request, and a standby answer then passes", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.a);
     const { status, output, requests } = await servingRun({ dir, range, answers: [{ status: 503, body: "unavailable" }, healthz("a", "standby")] });
     assert.equal(status, 0, output);
@@ -637,7 +637,7 @@ describe("AC-11: with no conclusive answer the move is let through with a warnin
   ];
 
   for (const [what, answers, trace] of inconclusive) {
-    test(`with server-a changed and ${what}, the deadline lets the move through with a warning`, { timeout: CASE_TIMEOUT_MS, todo: "AC-11" }, async () => {
+    test(`with server-a changed and ${what}, the deadline lets the move through with a warning`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(ONE_SLOT.a);
       const { status, output, requests } = await servingRun({ dir, range, answers, env: DEADLINE_SMALL });
       assert.equal(status, 0, output);
@@ -650,7 +650,7 @@ describe("AC-11: with no conclusive answer the move is let through with a warnin
     });
   }
 
-  test("with server-a changed and nothing listening, the deadline lets the move through with the error", { timeout: CASE_TIMEOUT_MS, todo: "AC-11" }, async () => {
+  test("with server-a changed and nothing listening, the deadline lets the move through with the error", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(ONE_SLOT.a);
     const { status, output } = await runScript(dir, ["--serving", range], { SITE: DEAD_SITE, ...DEADLINE_SMALL });
     assert.equal(status, 0, output);
@@ -660,7 +660,7 @@ describe("AC-11: with no conclusive answer the move is let through with a warnin
     assert.match(warning, /fetch failed|ECONNREFUSED|refused/i, `the warning holds the error: ${warning}`);
   });
 
-  test("the warning holds the last answer, not the first", { timeout: CASE_TIMEOUT_MS, todo: "AC-11" }, async () => {
+  test("the warning holds the last answer, not the first", { timeout: CASE_TIMEOUT_MS }, async () => {
     // Once the stub has answered twice the script's Date.now moves past the default deadline, so the
     // run ends at its next look at the clock, with whatever answered last.
     const { dir, range } = twoCommits(ONE_SLOT.a);
@@ -691,7 +691,7 @@ describe("AC-11: with no conclusive answer the move is let through with a warnin
 describe("AC-12: the stub sees no request when no slot changed", { concurrency: true }, () => {
   const SERVING_A = [healthz("a", "serving")];
 
-  test("--serving asks nothing when no slot changed", { timeout: CASE_TIMEOUT_MS, todo: "AC-12" }, async () => {
+  test("--serving asks nothing when no slot changed", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(NO_SLOT);
     const { status, output, requests } = await servingRun({ dir, range, answers: SERVING_A });
     assert.equal(status, 0, output);
@@ -699,7 +699,7 @@ describe("AC-12: the stub sees no request when no slot changed", { concurrency: 
     assert.equal(requests.length, 0);
   });
 
-  test("--serving asks nothing for a superseded range, whose head the base already contains", { timeout: CASE_TIMEOUT_MS, todo: "AC-12" }, async () => {
+  test("--serving asks nothing for a superseded range, whose head the base already contains", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, from, to } = twoCommits(ONE_SLOT.a);
     const { status, output, requests } = await servingRun({ dir, range: `${to}..${from}`, answers: SERVING_A });
     assert.equal(status, 0, output);
@@ -707,7 +707,7 @@ describe("AC-12: the stub sees no request when no slot changed", { concurrency: 
     assert.equal(requests.length, 0);
   });
 
-  test("--serving asks nothing when both slots changed: the move is refused without it", { timeout: CASE_TIMEOUT_MS, todo: "AC-12" }, async () => {
+  test("--serving asks nothing when both slots changed: the move is refused without it", { timeout: CASE_TIMEOUT_MS }, async () => {
     const { dir, range } = twoCommits(BOTH_SLOTS);
     const { status, output, requests } = await servingRun({ dir, range, answers: SERVING_A });
     assert.equal(status, 1, output);
@@ -721,7 +721,7 @@ describe("AC-12: the stub sees no request when no slot changed", { concurrency: 
 
 describe("AC-13: without --serving nothing asks the site", { concurrency: true }, () => {
   for (const slot of SLOTS) {
-    test(`a change of server-${slot} that serves passes without --serving and the stub sees no request`, { timeout: CASE_TIMEOUT_MS, todo: "AC-13" }, async () => {
+    test(`a change of server-${slot} that serves passes without --serving and the stub sees no request`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { dir, range } = twoCommits(ONE_SLOT[slot]);
       const { status, output, requests } = await servingRun({ dir, range, answers: [healthz(slot, "serving")], args: [] });
       assert.equal(status, 0, output);
@@ -761,7 +761,7 @@ const RUN_DEPLOY_CHECK = 'node scripts/check-slot-change.mjs --serving "refs/rem
 describe("AC-6: main.yml runs the check", () => {
   const main = sourceOf(".github/workflows/main.yml");
 
-  test("job checks has the step 'A step changes at most one server slot' after the nginx revision step", { todo: "AC-6" }, () => {
+  test("job checks has the step 'A step changes at most one server slot' after the nginx revision step", () => {
     const steps = stepsOf(jobText(main, "checks"));
     const revision = indexOfStep(steps, named("A change under nginx/ raises the revision"), "A change under nginx/ raises the revision");
     const slot = indexOfStep(steps, named("A step changes at most one server slot"), "A step changes at most one server slot");
@@ -769,7 +769,7 @@ describe("AC-6: main.yml runs the check", () => {
     assert.ok(runs(RUN_CHECK)(steps[slot]), `the step runs ${RUN_CHECK}`);
   });
 
-  test("job checks runs this test file on the head commit, after the yq install test", { todo: "AC-6" }, () => {
+  test("job checks runs this test file on the head commit, after the yq install test", () => {
     const steps = stepsOf(jobText(main, "checks"));
     const yq = indexOfStep(steps, runs("node --test test/check-yq-install.test.js"), "that runs the yq install test");
     const own = indexOfStep(steps, runs(RUN_TEST), `that runs ${RUN_TEST}`);
@@ -777,7 +777,7 @@ describe("AC-6: main.yml runs the check", () => {
     assert.match(steps[own], /^ {8}if: matrix\.head\s*$/m, "only for the head commit");
   });
 
-  test("job deploy checks the move between the nginx step and the proxies-before step, with --serving", { todo: "AC-6" }, () => {
+  test("job deploy checks the move between the nginx step and the proxies-before step, with --serving", () => {
     const steps = stepsOf(jobText(main, "deploy"));
     const pinned = indexOfStep(steps, named("Node and npm are the pinned versions"), "Node and npm are the pinned versions");
     const slot = indexOfStep(steps, named("The deployment changes at most one server slot"), "The deployment changes at most one server slot");
@@ -792,7 +792,7 @@ describe("AC-6: main.yml runs the check", () => {
     assert.ok(fetch < check, "it fetches production first");
   });
 
-  test("the three steps follow each other: the pull request check, its test, then the deploy check", { todo: "AC-6" }, () => {
+  test("the three steps follow each other: the pull request check, its test, then the deploy check", () => {
     const first = main.indexOf("- name: A step changes at most one server slot");
     const second = main.indexOf(RUN_TEST);
     const third = main.indexOf("- name: The deployment changes at most one server slot");
@@ -803,13 +803,13 @@ describe("AC-6: main.yml runs the check", () => {
 describe("AC-13: main.yml never passes --serving in job checks", () => {
   const main = sourceOf(".github/workflows/main.yml");
 
-  test("job checks has no --serving", { todo: "AC-13" }, () => {
+  test("job checks has no --serving", () => {
     const checks = jobText(main, "checks");
     assert.ok(checks.includes("check.sh slot-change"), "the job runs the slot check");
     assert.ok(!checks.includes("--serving"), "no --serving in job checks");
   });
 
-  test("the only --serving of main.yml is the deploy step's", { todo: "AC-13" }, () => {
+  test("the only --serving of main.yml is the deploy step's", () => {
     const all = main.split("--serving").length - 1;
     const deploy = jobText(main, "deploy").split("--serving").length - 1;
     assert.equal(deploy, 1, "the deploy job passes it once");
@@ -834,33 +834,33 @@ describe("AC-7: README.md and AGENTS.md document the rule", () => {
     return section(slots, /^#### Changing the servers[’'] environment$/m, 4);
   };
 
-  test("the subsection states the rule: a deployment changes at most one server slot", { todo: "AC-7" }, () => {
+  test("the subsection states the rule: a deployment changes at most one server slot", () => {
     assert.match(subsection().replace(/\s+/g, " "), /at most one (server )?slot/i);
   });
 
-  test("the subsection tells to change the slot that stands by first and why", { todo: "AC-7" }, () => {
+  test("the subsection tells to change the slot that stands by first and why", () => {
     const text = subsection().replace(/\s+/g, " ");
     assert.match(text, /stands? by/i, "names the standby slot");
     assert.match(text, /\bfirst\b/i, "says it goes first");
     assert.match(text, /handover/i, "says why: the handover of the restarted slot");
   });
 
-  test("the subsection gives the two pull requests: the value into the slot's environment, then into x-server-environment", { todo: "AC-7" }, () => {
+  test("the subsection gives the two pull requests: the value into the slot's environment, then into x-server-environment", () => {
     const text = subsection().replace(/\s+/g, " ");
     assert.match(text, /two pull requests/i);
     assert.ok((text.match(/x-server-environment/g) ?? []).length >= 2, "x-server-environment is named in the rule and in the second step");
     assert.match(text, /`environment`/);
   });
 
-  test("the subsection shows both refusals, the one of the pull request check and the one of the deploy", { todo: "AC-7" }, () => {
+  test("the subsection shows both refusals, the one of the pull request check and the one of the deploy", () => {
     assert.ok((subsection().match(/::error/g) ?? []).length >= 2, "two ::error texts");
   });
 
-  test("the subsection gives the way out of a refusal: revert, then the two pull requests", { todo: "AC-7" }, () => {
+  test("the subsection gives the way out of a refusal: revert, then the two pull requests", () => {
     assert.match(subsection().replace(/\s+/g, " "), /\brevert/i);
   });
 
-  test("items 3 and 4 of 'How a change reaches the droplet' name the check", { todo: "AC-7" }, () => {
+  test("items 3 and 4 of 'How a change reaches the droplet' name the check", () => {
     const how = section(readme, /^### How a change reaches the droplet$/m, 3);
     const item = (number) => how.split(/^(?=\d+\. )/m).find((part) => part.startsWith(`${number}. `)) ?? "";
     assert.match(item(3).replace(/\s+/g, " "), /slot-change|at most one server slot/i, "item 3 names the check of the pull request");
@@ -868,7 +868,7 @@ describe("AC-7: README.md and AGENTS.md document the rule", () => {
     assert.match(item(4).replace(/\s+/g, " "), /serv(es|ing)|standby|stands by/i, "item 4 says the changed slot must not be the one that serves");
   });
 
-  test("AGENTS.md has a Rules bullet for the one-slot rule and lists slot-change among the checks", { todo: "AC-7" }, () => {
+  test("AGENTS.md has a Rules bullet for the one-slot rule and lists slot-change among the checks", () => {
     const agents = sourceOf("AGENTS.md");
     const rules = section(agents, /^## Rules$/m, 2);
     assert.match(rules, /^- \*\*[^*]*server slot[^*]*\*\*/m, "a Rules bullet whose bold lead names the server slot");

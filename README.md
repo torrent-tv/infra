@@ -129,9 +129,15 @@ compose file is applied from there); doco-cd keeps its data in
 3. CI checks the commit: commit headers, branch name, workflows, exact
    dependency versions, every image pinned by digest, `docker compose config`,
    `nginx -t` in the pinned nginx image, nginx's live executable upgrade, and that
-   a change under `nginx/` raised the revision in `nginx/revision.common`
+   a change under `nginx/` raised the revision in `nginx/revision.common`, and that
+   the change changes at most one server slot (`slot-change`, see
+   [Changing the servers' environment](#changing-the-servers-environment))
    (`scripts/check.sh`). A pull request also has to add a changeset.
-4. The serial `deploy` job (one at a time, queued) moves `production` to the
+4. The serial `deploy` job (one at a time, queued) first checks the move from
+   `production` to the commit: it refuses a move that changes both server slots,
+   and a move that changes the one slot that serves, which it reads from
+   `GET /healthz` (`scripts/check-slot-change.mjs --serving`). Nothing on the droplet is
+   touched before that. It then moves `production` to the
    commit without force — a commit `production` already contains is skipped as
    superseded — and sends doco-cd a signed webhook for that commit through
    `https://webauth.courses/_deploy/`. doco-cd deploys the commit the webhook
@@ -204,7 +210,10 @@ one server process, so only one server serves at a time. It runs in two slots,
 
 1. A server release writes its image into the slot that is not serving, or, when
    no slot is known to serve, into the one that names the older version (the
-   `install` job of the server's `main.yml`). doco-cd recreates only that slot.
+   `install` job of the server's `main.yml`). doco-cd recreates only that slot,
+   because a release changes the image of that slot alone; a change of the
+   environment both slots share does not follow this (see
+   [Changing the servers' environment](#changing-the-servers-environment)).
 2. The new instance asks the serving one, over `/internal/hand-over` on the
    Docker network, to hand over. The serving one stops accepting proxy tunnels
    and asks every proxy that follows moves (proxy 2.91.0 and later) to open a
@@ -258,6 +267,65 @@ revision and fails.
 
 The `deploy` job is off until the `production` environment has `DEPLOY_URL`
 (variable) and `DEPLOY_WEBHOOK_SECRET`, `DEPLOY_API_SECRET` (secrets).
+
+#### Changing the servers' environment
+
+A deployment changes at most one server slot. doco-cd recreates, in one step, every service whose
+Compose configuration changed, and both slots take their `environment` from
+`x-server-environment` (and the rest of their configuration from `x-server`): a commit that edits
+either one changes both slots, so doco-cd stops both servers and starts both, and no server runs
+until the new ones are up. That happened on 2026-12-16: the site answered 502 on the list of
+proxies for 6.5 s (torrent-tv/meta#523). `depends_on` orders the starts only, and doco-cd has no
+setting that orders the recreate, so the rule is kept by two checks, and an environment change
+goes out as two pull requests, the slot that stands by first.
+
+The checks (`scripts/check-slot-change.mjs`) compare the Compose hash of each slot
+(`docker compose config --hash`, which is the hash doco-cd's recreate compares) at the merge base of
+a move and at its head. A comment, a `depends_on` entry or a change under `nginx/` changes no
+hash; an edit of `x-server`, of `x-server-environment`, or of a slot's image or `environment` does.
+
+1. The pull request check (`bash scripts/check.sh slot-change <base> [<head>]`) refuses a change
+   that changes both slots:
+
+   ```
+   ::error file=docker-compose.yml::server-a and server-b both change between <base> and <head>: doco-cd then recreates both at once and the site is left without a server (torrent-tv/meta#523). Change them in two moves, the slot that stands by first (README, "Two server slots")
+   ```
+
+2. The `deploy` job runs the same comparison for the move from `production` to the commit (a move
+   can hold several commits, and `production` can be behind `main`), and when exactly one slot
+   changes it asks `GET /healthz` which slot serves. It refuses when the changed slot serves:
+
+   ```
+   ::error file=docker-compose.yml::this move changes server-b, which serves now (slot b serving): doco-cd would restart it without a handover. Change the slot that stands by first (README, "Changing the servers' environment")
+   ```
+
+   It asks every 3 s and until `VERIFY_DEADLINE_MS` (120 s by default), the wait of
+   `verify-site.mjs`. It refuses only on an answer that names the changed slot as serving. When no
+   answer settles which slot serves by then (no answer, a status other than 200, a body that is not JSON,
+   a slot in a transitional state), it lets the move through with a `::warning::` that holds the
+   last answer, because a deploy is also how a site that is down is repaired.
+
+Why the slot that stands by goes first: a server that starts next to a serving peer takes over from
+it with a handover (when its version is not older than the peer's), and one that starts next to a
+slot that stands by serves at once, with no handover (`decideOnPeer` in the server). Restarting the standby slot is therefore graceful, and restarting the serving slot closes
+its tunnels (a proxy that does not follow moves is missing for its 5 s reconnect delay).
+
+To change the environment in two pull requests:
+
+1. `GET /healthz` names the slot that serves in `instance.slot`; the other one stands by. Pull
+   request 1 puts the new value in the `environment` of the slot that stands by, below the
+   `<<: *server-environment` merge, so the slot's own entry wins. Only that slot is recreated; it
+   takes over from the serving one, and the roles swap.
+2. When the `deploy` job of pull request 1 has ended, pull request 2 moves the value into
+   `x-server-environment` and deletes the slot's own entry. The merged environment of the first
+   slot does not change, so only the other slot, which now stands by, is recreated and hands over.
+
+When a check refuses a change that is already on `main` (the deploy check refuses after the merge,
+for example because a release swapped the roles in between), `production` stays where it is and
+every later run compares it with a head that still holds the change, so each refuses too. The way
+out is a pull request that reverts the environment change; the move to its head then changes
+nothing and passes. After it, make the change again as the two pull requests above, starting with
+the slot that stands by.
 
 ### First time on a host (torrent-tv/meta#93, stage 8.5)
 
