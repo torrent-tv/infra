@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.87
+
+### Patch Changes
+
+- Changeset checks accept a description that is simple and short, not only one sentence.
+
 ## 0.0.86
 
 ### Patch Changes
