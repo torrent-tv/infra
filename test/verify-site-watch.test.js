@@ -416,7 +416,7 @@ const pool = (left, ids = []) => ({ status: 200, ids, left });
 
 const lineIncluding = (output, text) => output.split("\n").find((line) => line.includes(text));
 
-test("watch does not fail on an empty list when the proxy left by its own stop (applied)", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch does not fail on an empty list when the proxy left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: pool([stopped()]), outcome: "outcome=applied\n" });
   assert.equal(status, 0, output);
   assert.equal(lineStarting(output, "::error::"), undefined, output);
@@ -425,7 +425,7 @@ test("watch does not fail on an empty list when the proxy left by its own stop (
   assert.ok(line.includes(`${PROXY} left by its own stop (code 1000), missing from`), line);
 });
 
-test("watch states the proxy that left by its own stop while another proxy is listed", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch states the proxy that left by its own stop while another proxy is listed", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: pool([stopped(PROXY, 1011)], ["proxy-2"]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
   assert.equal(status, 0, output);
   assert.equal(lineStarting(output, "::error::"), undefined, output);
@@ -434,7 +434,7 @@ test("watch states the proxy that left by its own stop while another proxy is li
   assert.equal(line.includes("proxy-2"), false, `a proxy that stayed listed is not named: ${line}`);
 });
 
-test("watch states every proxy that left by its own stop when the list is empty (applied)", { todo: "AC-7", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch states every proxy that left by its own stop when the list is empty (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: pool([stopped(PROXY, 1000), stopped("proxy-2", 1011)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
   assert.equal(status, 0, output);
   assert.equal(lineStarting(output, "::error::"), undefined, output);
@@ -479,7 +479,7 @@ for (const [name, left] of NO_EVIDENCE) {
   });
 }
 
-test("watch names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { todo: "AC-8", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: pool([stopped(PROXY)]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
   assert.equal(status, 1, output);
   const line = lineStarting(output, "::error::during the deployment:");
@@ -510,7 +510,7 @@ test("proxies prints the listed ids as a JSON array when the answer states left"
   }
 });
 
-test("check passes when the proxy left by its own stop and says so (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check passes when the proxy left by its own stop and says so (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "applied", pool: pool([stopped()]) });
   assert.ok(output.includes("ok: proxies reconnected"), output);
   assert.equal(output.includes("::error::proxies reconnected"), false, output);
@@ -518,14 +518,14 @@ test("check passes when the proxy left by its own stop and says so (applied)", {
   assert.ok(line?.includes(PROXY), `a line names the proxy that left by its own stop: ${output}`);
 });
 
-test("check passes when one proxy is listed and the other left by its own stop (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check passes when one proxy is listed and the other left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "applied", pool: pool([stopped()], ["proxy-2"]), proxies: [PROXY, "proxy-2"] });
   assert.ok(output.includes("ok: proxies reconnected"), output);
   assert.equal(output.includes("::error::proxies reconnected"), false, output);
   assert.ok(lineIncluding(output, "left by its own stop")?.includes(PROXY), output);
 });
 
-test("check names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { todo: "AC-10", timeout: CASE_TIMEOUT_MS }, async () => {
+test("check names only the proxy without evidence when two proxies are gone and one left by its own stop (applied)", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { output } = await checked({ outcome: "applied", pool: pool([stopped()]), proxies: [PROXY, "proxy-2"] });
   assert.ok(output.includes("::error::proxies reconnected: not reconnected yet: proxy-2\n"), output);
   assert.equal(output.includes("ok: proxies reconnected"), false, output);
@@ -546,7 +546,7 @@ test("check fails on a proxy that is not listed again while another proxy is lis
   assert.equal(output.includes("ok: proxies reconnected"), false, output);
 });
 
-test("watch prints no text of a left entry", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch prints no text of a left entry", { timeout: CASE_TIMEOUT_MS }, async () => {
   const hostile = { id: "x\n::error::injected", code: "1000\n::error::", ownStop: true };
   const hostileWithCode = { id: "y\n::error::injected", code: 1000, ownStop: true };
   const { output } = await watched({ broken: pool([stopped(), hostile, hostileWithCode]), outcome: "outcome=applied\n" });
@@ -555,7 +555,7 @@ test("watch prints no text of a left entry", { todo: "AC-12", timeout: CASE_TIME
   assert.equal(output.includes("injected"), false, `an id that is not in the before list is not printed at all: ${output}`);
 });
 
-test("watch ignores a left entry whose code is not an integer and prints none of it", { todo: "AC-12", timeout: CASE_TIMEOUT_MS }, async () => {
+test("watch ignores a left entry whose code is not an integer and prints none of it", { timeout: CASE_TIMEOUT_MS }, async () => {
   const hostile = { id: "proxy-2", code: "1000\n::error::injected", ownStop: true };
   const { status, output } = await watched({ broken: pool([stopped(), hostile]), outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
   assert.equal(status, 1, output);
