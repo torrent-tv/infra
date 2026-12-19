@@ -135,7 +135,7 @@ describe("the page check", { concurrency: true }, () => {
     ["no answer of its own (a 503) and the pool lists none", { answer: { clients: [{ id: "proxy-1" }] }, status: 503 }, { clients: [] }],
   ];
   for (const [name, page, pool] of EMPTY_POOLS) {
-    test(`passes and states that the page was not checked when the page found ${name}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-6" }, async () => {
+    test(`passes and states that the page was not checked when the page found ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
       assertStatedAndPassed(await run({ page, pool }));
     });
   }
@@ -147,7 +147,7 @@ describe("the page check", { concurrency: true }, () => {
     ["answers a body without clients", {}, 200, /./],
   ];
   for (const [name, pool, poolStatus, message] of UNREADABLE_POOLS) {
-    test(`fails with the error of the pool read when the page found no proxy and the pool ${name}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-6" }, async () => {
+    test(`fails with the error of the pool read when the page found no proxy and the pool ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { status, output, poolAsks } = await run({ page: PAGE_FOUND_NONE, pool, poolStatus });
       assert.equal(status, 1, output);
       const line = lineStarting(output, ERROR);

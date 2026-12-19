@@ -247,41 +247,41 @@ function assertReported({ status, output }, missing = [PROXY]) {
 }
 
 for (const [name, outcome] of APPLIED_OR_UNKNOWN) {
-  test(`watch reports an empty list and does not fail when the outcome is ${name}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test(`watch reports an empty list and does not fail when the outcome is ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
     assertReported(await watched({ broken: EMPTY, outcome }));
   });
 }
 
 for (const outcome of ["unchanged", "stale"]) {
-  test(`watch reports an empty list as a plain line when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test(`watch reports an empty list as a plain line when doco-cd's outcome was ${outcome}`, { timeout: CASE_TIMEOUT_MS }, async () => {
     assertReported(await watched({ broken: EMPTY, outcome: `outcome=${outcome}\n` }));
   });
 }
 
-test("watch reports an empty list when the server ran alone before the deployment", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+test("watch reports an empty list when the server ran alone before the deployment", { timeout: CASE_TIMEOUT_MS }, async () => {
   const line = assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", slot: "solo" }));
   assert.ok(line.includes("the server ran alone before the deployment"), line);
 });
 
-test("watch reports an empty list when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+test("watch reports an empty list when the gap is longer than 20 s", { timeout: CASE_TIMEOUT_MS }, async () => {
   assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", skip: true }));
 });
 
 for (const [variable, text] of [["NGINX_BOOTSTRAP", "the nginx bootstrap"], ["NGINX_LIVE_UPGRADE", "NGINX_LIVE_UPGRADE=true, which is no longer read"]]) {
-  test(`watch reports an empty list with ${text}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test(`watch reports an empty list with ${text}`, { timeout: CASE_TIMEOUT_MS }, async () => {
     assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { [variable]: "true" } }));
   });
 
-  test(`watch reports an empty list with ${text} when the gap is longer than 20 s`, { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+  test(`watch reports an empty list with ${text} when the gap is longer than 20 s`, { timeout: CASE_TIMEOUT_MS }, async () => {
     assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", env: { [variable]: "true" }, skip: true }));
   });
 }
 
-test("watch names every proxy that is missing when the list is empty", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+test("watch names every proxy that is missing when the list is empty", { timeout: CASE_TIMEOUT_MS }, async () => {
   assertReported(await watched({ broken: EMPTY, outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] }), [PROXY, "proxy-2"]);
 });
 
-test("watch reports a proxy that is missing from a non-empty list and does not fail", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+test("watch reports a proxy that is missing from a non-empty list and does not fail", { timeout: CASE_TIMEOUT_MS }, async () => {
   const { status, output } = await watched({ broken: { status: 200, ids: ["proxy-2"] }, outcome: "outcome=applied\n", proxies: [PROXY, "proxy-2"] });
   assert.equal(status, 0, output);
   assert.equal(lineStarting(output, "::"), undefined, output);
@@ -291,7 +291,7 @@ test("watch reports a proxy that is missing from a non-empty list and does not f
   assert.ok(line.includes(MISSING_DOES_NOT_FAIL), line);
 });
 
-test("watch reports a proxy that is missing when the answer states left for it, as for any other", { timeout: CASE_TIMEOUT_MS, todo: "AC-2" }, async () => {
+test("watch reports a proxy that is missing when the answer states left for it, as for any other", { timeout: CASE_TIMEOUT_MS }, async () => {
   const line = assertReported(await watched({ broken: { status: 200, ids: [], left: [{ id: PROXY, code: 1000, ownStop: true }] }, outcome: "outcome=applied\n" }));
   assert.equal(line.includes("left by its own stop"), false, line);
 });
@@ -504,30 +504,30 @@ describe("check and handover", { concurrency: true }, () => {
    */
 
   for (const outcome of ["applied", "unknown", null]) {
-    test(`check passes and states a proxy that is not listed when the outcome is ${outcome ?? "not given"}`, { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+    test(`check passes and states a proxy that is not listed when the outcome is ${outcome ?? "not given"}`, { timeout: CASE_TIMEOUT_MS }, async () => {
       assertStated(await checked({ outcome }), `${NOT_LISTED}${PROXY}`);
     });
   }
 
-  test("check states that every proxy connected before is listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("check states that every proxy connected before is listed", { timeout: CASE_TIMEOUT_MS }, async () => {
     assertStated(await checked({ outcome: "applied", pool: { status: 200, ids: [PROXY] } }), ALL_LISTED);
   });
 
-  test("check names only the proxy that is not listed while another proxy is listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("check names only the proxy that is not listed while another proxy is listed", { timeout: CASE_TIMEOUT_MS }, async () => {
     assertStated(await checked({ outcome: "applied", pool: { status: 200, ids: ["proxy-2"] }, proxies: [PROXY, "proxy-2"] }), `${NOT_LISTED}${PROXY}`);
   });
 
-  test("check names every proxy that is not listed, in the order of the before list", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("check names every proxy that is not listed, in the order of the before list", { timeout: CASE_TIMEOUT_MS }, async () => {
     assertStated(await checked({ outcome: "applied", proxies: [PROXY, "proxy-2"] }), `${NOT_LISTED}${PROXY}, proxy-2`);
   });
 
-  test("check treats a proxy the answer states left for like any other that is not listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("check treats a proxy the answer states left for like any other that is not listed", { timeout: CASE_TIMEOUT_MS }, async () => {
     const result = await checked({ outcome: "applied", pool: { status: 200, ids: [], left: [{ id: PROXY, code: 1000, ownStop: true }] } });
     assertStated(result, `${NOT_LISTED}${PROXY}`);
     assert.equal(result.output.includes("own stop"), false, result.output);
   });
 
-  test("check reads the pool once and does not wait for a proxy that is not listed", { timeout: CASE_TIMEOUT_MS, todo: "AC-1" }, async () => {
+  test("check reads the pool once and does not wait for a proxy that is not listed", { timeout: CASE_TIMEOUT_MS }, async () => {
     // The deadline is long enough for the pool item to be tried again and again if it waited; the disk item fails until it, so the run lasts as long.
     const { output, poolAsks } = await checked({ outcome: "applied", deadline: "12000" });
     assert.ok(output.includes("ok: proxies reconnected"), output);
@@ -620,7 +620,7 @@ describe("check and handover", { concurrency: true }, () => {
   const CHECK_COMMANDS = ["::error::disk space:"];
 
   for (const [name, ids, shown] of HOSTILE_IDS) {
-    test(`check prints an id that ${name} only after a fixed prefix when its proxy is not listed`, { timeout: CASE_TIMEOUT_MS, todo: "AC-7" }, async () => {
+    test(`check prints an id that ${name} only after a fixed prefix when its proxy is not listed`, { timeout: CASE_TIMEOUT_MS }, async () => {
       const { output } = await checked({ outcome: "applied", proxies: ids });
       assert.ok(linesOf(output).includes(`${NOT_LISTED}${shown.join(", ")}`), output);
       assert.deepEqual(foreignCommands(output, CHECK_COMMANDS), [], output);
@@ -639,7 +639,7 @@ function foreignCommands(output, allowed = []) {
 }
 
 for (const [name, ids, shown] of HOSTILE_IDS) {
-  test(`watch prints an id that ${name} only after a fixed prefix when its proxy is missing`, { timeout: CASE_TIMEOUT_MS, todo: "AC-7" }, async () => {
+  test(`watch prints an id that ${name} only after a fixed prefix when its proxy is missing`, { timeout: CASE_TIMEOUT_MS }, async () => {
     const { status, output } = await watched({ broken: EMPTY, outcome: "outcome=applied\n", proxies: ids });
     assert.equal(status, 0, output);
     assert.deepEqual(foreignCommands(output), [], output);
@@ -708,11 +708,11 @@ test("main.yml job checks runs this test file once", () => {
   assertRunByOneStepOfChecks("test/verify-site-watch.test.js");
 });
 
-test("main.yml job checks runs the page check's test file once", { todo: "AC-9" }, () => {
+test("main.yml job checks runs the page check's test file once", () => {
   assertRunByOneStepOfChecks("test/verify-page.test.js");
 });
 
-test("main.yml names no step after a proxy that left by its own stop", { todo: "AC-9" }, () => {
+test("main.yml names no step after a proxy that left by its own stop", () => {
   assert.doesNotMatch(sourceOf(".github/workflows/main.yml"), /- name: .*excuse a proxy/);
 });
 
@@ -723,7 +723,7 @@ test("README states the rule in 'How a change reaches the droplet' and in 'Two s
   }
 });
 
-test("README states that a missing proxy does not fail the deployment in 'How a change reaches the droplet' and in 'Two server slots'", { todo: "AC-9" }, () => {
+test("README states that a missing proxy does not fail the deployment in 'How a change reaches the droplet' and in 'Two server slots'", () => {
   const readme = sourceOf("README.md");
   for (const heading of ["How a change reaches the droplet", "Two server slots"]) {
     assert.ok(flat(section(readme, heading)).includes(RULE_TEXT), `${heading} says that a missing proxy does not fail the deployment`);
@@ -736,20 +736,20 @@ test("verify-site.mjs and the deploy.mjs header state the rule", () => {
   }
 });
 
-test("the headers of verify-site.mjs and verify-page.mjs state that a missing proxy does not fail the deployment", { todo: "AC-9" }, () => {
+test("the headers of verify-site.mjs and verify-page.mjs state that a missing proxy does not fail the deployment", () => {
   for (const file of ["scripts/verify-site.mjs", "scripts/verify-page.mjs"]) {
     assert.ok(header(file).includes(RULE_TEXT), `the header of ${file} says that a missing proxy does not fail the deployment`);
   }
 });
 
-test("the comments of the steps 'Move production and apply' and 'Page after the deployment' state that a missing proxy does not fail the deployment", { todo: "AC-9" }, () => {
+test("the comments of the steps 'Move production and apply' and 'Page after the deployment' state that a missing proxy does not fail the deployment", () => {
   const main = sourceOf(".github/workflows/main.yml");
   for (const name of ["Move production and apply", "Page after the deployment"]) {
     assert.ok(stepComments(stepText(main, name)).includes(RULE_TEXT), `the comments of "${name}" say that a missing proxy does not fail the deployment`);
   }
 });
 
-test("README, the scripts and main.yml no longer speak of an own stop", { todo: "AC-9" }, () => {
+test("README, the scripts and main.yml no longer speak of an own stop", () => {
   for (const file of ["README.md", ".github/workflows/main.yml", ...readdirSync(path.join(INFRA, "scripts")).filter((name) => name.endsWith(".mjs")).map((name) => `scripts/${name}`)]) {
     assert.doesNotMatch(flat(sourceOf(file)), /own stop/i, file);
   }
@@ -780,14 +780,14 @@ function nginxOutput(first, second) {
 
 const compose = (nginxImage, helperImage) => `services:\n  nginx:\n    image: ${nginxImage}\n  nginx-upgrade:\n    image: ${helperImage}\n`;
 
-test("nginx-upgrade-required writes bootstrap=false and nothing else when the nginx service is unchanged", { todo: "AC-8" }, () => {
+test("nginx-upgrade-required writes bootstrap=false and nothing else when the nginx service is unchanged", () => {
   assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:1", "helper:1")), "bootstrap=false\n");
 });
 
-test("nginx-upgrade-required writes bootstrap=true and nothing else when the nginx service changed", { todo: "AC-8" }, () => {
+test("nginx-upgrade-required writes bootstrap=true and nothing else when the nginx service changed", () => {
   assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:2", "helper:1")), "bootstrap=true\n");
 });
 
-test("nginx-upgrade-required writes bootstrap=false when only the helper image changed", { todo: "AC-8" }, () => {
+test("nginx-upgrade-required writes bootstrap=false when only the helper image changed", () => {
   assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:1", "helper:2")), "bootstrap=false\n");
 });
