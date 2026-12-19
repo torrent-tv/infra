@@ -65,12 +65,12 @@ async function poolOf(ids, left) {
 
 const stopped = (id, code = 1000) => ({ id, code, ownStop: true });
 
-test("readPool lists the ids of clients in the order of the answer", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("readPool lists the ids of clients in the order of the answer", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf(["proxy-2", "proxy-1"], [stopped("proxy-3")]);
   assert.deepEqual([...pool.ids], ["proxy-2", "proxy-1"]);
 });
 
-test("readPool asks the site once, with a cache-busting query and no-cache", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("readPool asks the site once, with a cache-busting query and no-cache", { timeout: CASE_TIMEOUT_MS }, async () => {
   const stub = await serve({ clients: [] });
   try {
     await exported("readPool")(stub.site);
@@ -84,7 +84,7 @@ test("readPool asks the site once, with a cache-busting query and no-cache", { t
   }
 });
 
-test("readPool rejects with the status when the pool answer failed, even if its body states left", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("readPool rejects with the status when the pool answer failed, even if its body states left", { timeout: CASE_TIMEOUT_MS }, async () => {
   const stub = await serve({ clients: [], left: [stopped("proxy-1")] }, 502);
   try {
     await assert.rejects(exported("readPool")(stub.site), /proxy health answered 502/);
@@ -93,7 +93,7 @@ test("readPool rejects with the status when the pool answer failed, even if its 
   }
 });
 
-test("readPool rejects with the status for every kind of failed answer", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("readPool rejects with the status for every kind of failed answer", { timeout: CASE_TIMEOUT_MS }, async () => {
   for (const status of [404, 500, 503]) {
     const stub = await serve({ clients: [] }, status);
     try {
@@ -104,24 +104,24 @@ test("readPool rejects with the status for every kind of failed answer", { todo:
   }
 });
 
-test("unexplained is empty when every proxy of the before list is listed", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained is empty when every proxy of the before list is listed", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf(["proxy-1", "proxy-2", "proxy-3"], []);
   assert.deepEqual(exported("unexplained")(["proxy-1", "proxy-2"], pool), []);
 });
 
-test("unexplained is empty for a proxy that left by its own stop", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained is empty for a proxy that left by its own stop", { timeout: CASE_TIMEOUT_MS }, async () => {
   for (const code of [1000, 1011]) {
     const pool = await poolOf([], [stopped("proxy-1", code)]);
     assert.deepEqual(exported("unexplained")(["proxy-1"], pool), [], `code ${code}`);
   }
 });
 
-test("unexplained is empty when every missing proxy left by its own stop", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained is empty when every missing proxy left by its own stop", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf([], [stopped("proxy-1", 1000), stopped("proxy-2", 1011)]);
   assert.deepEqual(exported("unexplained")(["proxy-1", "proxy-2"], pool), []);
 });
 
-test("unexplained names a missing proxy when left is absent", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained names a missing proxy when left is absent", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf([], undefined);
   assert.deepEqual(exported("unexplained")(["proxy-1"], pool), ["proxy-1"]);
 });
@@ -143,56 +143,56 @@ const NO_EVIDENCE = [
   ["the code is missing", [{ id: "proxy-1", ownStop: true }]],
 ];
 for (const [name, left] of NO_EVIDENCE) {
-  test(`unexplained names a missing proxy when ${name}`, { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+  test(`unexplained names a missing proxy when ${name}`, { timeout: CASE_TIMEOUT_MS }, async () => {
     const pool = await poolOf([], left);
     assert.deepEqual(exported("unexplained")(["proxy-1"], pool), ["proxy-1"]);
   });
 }
 
-test("unexplained names a proxy missing from a non-empty list when left says nothing of it", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained names a proxy missing from a non-empty list when left says nothing of it", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf(["proxy-2"], [stopped("proxy-3")]);
   assert.deepEqual(exported("unexplained")(["proxy-1", "proxy-2"], pool), ["proxy-1"]);
 });
 
-test("unexplained names only the proxies without evidence, in the order of the before list", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained names only the proxies without evidence, in the order of the before list", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf([], [stopped("proxy-2"), { id: "proxy-4", code: 1006, ownStop: false }]);
   assert.deepEqual(exported("unexplained")(["proxy-3", "proxy-2", "proxy-1", "proxy-4"], pool), ["proxy-3", "proxy-1", "proxy-4"]);
 });
 
-test("unexplained skips entries of left that are not objects and still counts the valid ones", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained skips entries of left that are not objects and still counts the valid ones", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf([], [null, 5, "proxy-1", [], stopped("proxy-1")]);
   assert.deepEqual(exported("unexplained")(["proxy-1", "proxy-2"], pool), ["proxy-2"]);
 });
 
-test("unexplained is empty for a listed proxy whatever left says of it", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("unexplained is empty for a listed proxy whatever left says of it", { timeout: CASE_TIMEOUT_MS }, async () => {
   const pool = await poolOf(["proxy-1"], [{ id: "proxy-1", code: 1006, ownStop: false }]);
   assert.deepEqual(exported("unexplained")(["proxy-1"], pool), []);
 });
 
-test("stoppedAlone is true for an empty list with left of own stops only", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is true for an empty list with left of own stops only", { timeout: CASE_TIMEOUT_MS }, async () => {
   assert.equal(exported("stoppedAlone")(await poolOf([], [stopped("proxy-1")])), true);
   assert.equal(exported("stoppedAlone")(await poolOf([], [stopped("proxy-1", 1011)])), true);
   assert.equal(exported("stoppedAlone")(await poolOf([], [stopped("proxy-1"), stopped("proxy-2", 1011)])), true);
 });
 
-test("stoppedAlone is false for an empty list with an empty left", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is false for an empty list with an empty left", { timeout: CASE_TIMEOUT_MS }, async () => {
   assert.equal(exported("stoppedAlone")(await poolOf([], [])), false);
 });
 
-test("stoppedAlone is false for an empty list when left is absent or not an array", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is false for an empty list when left is absent or not an array", { timeout: CASE_TIMEOUT_MS }, async () => {
   for (const left of [undefined, null, "proxy-1", { "proxy-1": { code: 1000, ownStop: true } }]) {
     assert.equal(exported("stoppedAlone")(await poolOf([], left)), false, JSON.stringify(left));
   }
 });
 
-test("stoppedAlone is false when any entry of left is not an own stop", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is false when any entry of left is not an own stop", { timeout: CASE_TIMEOUT_MS }, async () => {
   const other = { id: "proxy-2", code: 1006, ownStop: false };
   assert.equal(exported("stoppedAlone")(await poolOf([], [other])), false);
   assert.equal(exported("stoppedAlone")(await poolOf([], [stopped("proxy-1"), other])), false);
   assert.equal(exported("stoppedAlone")(await poolOf([], [other, stopped("proxy-1")])), false);
 });
 
-test("stoppedAlone is false for an entry that is not strictly an own stop or has no integer code", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is false for an entry that is not strictly an own stop or has no integer code", { timeout: CASE_TIMEOUT_MS }, async () => {
   for (const entry of [
     { id: "proxy-1", code: 1000, ownStop: "true" },
     { id: "proxy-1", code: 1000, ownStop: 1 },
@@ -204,11 +204,11 @@ test("stoppedAlone is false for an entry that is not strictly an own stop or has
   }
 });
 
-test("stoppedAlone is false when a proxy is listed, even if another left by its own stop", { todo: "AC-11", timeout: CASE_TIMEOUT_MS }, async () => {
+test("stoppedAlone is false when a proxy is listed, even if another left by its own stop", { timeout: CASE_TIMEOUT_MS }, async () => {
   assert.equal(exported("stoppedAlone")(await poolOf(["proxy-2"], [stopped("proxy-1")])), false);
 });
 
-test("verify-page.mjs imports and uses stoppedAlone", { todo: "AC-11" }, () => {
+test("verify-page.mjs imports and uses stoppedAlone", () => {
   const lines = readFileSync(path.join(INFRA, "scripts/verify-page.mjs"), "utf8").split("\n");
   assert.ok(lines.filter((line) => line.includes("stoppedAlone")).length >= 2, "stoppedAlone appears in an import and in a use");
   assert.ok(lines.some((line) => /^import .*stoppedAlone.* from "\.\/proxy-pool\.mjs";$/u.test(line)), "the import is from ./proxy-pool.mjs");

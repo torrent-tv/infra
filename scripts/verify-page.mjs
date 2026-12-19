@@ -4,9 +4,17 @@
 //
 //   node scripts/verify-page.mjs
 //
+// When the page finds no proxy, the script asks the pool (`/api/proxy-clients/health`, as `verify-site.mjs`
+// does). If no proxy is listed and the server states that every proxy it knows to have left has
+// left by its own stop (torrent-tv/meta#522, `proxy-pool.mjs`), the proxies are away for longer than the
+// 120 s this script waits, so it states that the page was not checked and does not fail. Any other
+// empty pool, or a pool that cannot be read, fails as before.
+//
 // Needs the `playwright` package and its Chromium (the workflow installs both).
 import { appendFileSync } from "node:fs";
 import { chromium } from "playwright";
+
+import { readPool, stoppedAlone } from "./proxy-pool.mjs";
 
 const SITE = process.env.SITE ?? "https://webauth.courses";
 const DEADLINE_MS = Number(process.env.VERIFY_DEADLINE_MS ?? 120_000);
@@ -24,7 +32,17 @@ try {
       const response = await asked;
       const answer = response.ok() ? await response.json() : {};
       const proxies = Array.isArray(answer.clients) ? answer.clients.length : answer.chosen ? (answer.candidates?.length ?? 1) : 0;
-      if (proxies < 1) throw new Error(`the page found ${proxies} proxies (status ${response.status()})`);
+      if (proxies < 1) {
+        // silent-ok: a pool answer that failed is no evidence of an own stop; the page's own finding is thrown below and retried.
+        const pool = await readPool(SITE).catch(() => null);
+        if (pool && stoppedAlone(pool)) {
+          const line = "No proxy is listed and each proxy the server knows to have left is stated as left by its own stop, so the page was not checked.";
+          console.log(line);
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Page after deployment\n\n${line}\n`);
+          break;
+        }
+        throw new Error(`the page found ${proxies} proxies (status ${response.status()})`);
+      }
       await page.waitForSelector("dialog#torrent[open]", { timeout: 15_000 });
       if (await page.$("dialog#error[open]")) throw new Error(`the page shows an error: ${await page.textContent("#error__description")}`);
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
