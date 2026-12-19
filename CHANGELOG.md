@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.95
+
+### Patch Changes
+
+- The OpenSpec change for the proxy that stopped is archived.
+
 ## 0.0.94
 
 ### Patch Changes
