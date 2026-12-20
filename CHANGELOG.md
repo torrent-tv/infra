@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.104
+
+### Patch Changes
+
+- A pull request whose commit carries no changeset is now refused, so no change reaches a release without its note; a commit of only an OpenSpec spec or archive and a changeset is refused too.
+
 ## 0.0.103
 
 ### Patch Changes

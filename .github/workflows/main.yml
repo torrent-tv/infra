@@ -298,6 +298,9 @@ jobs:
         run: npx --no-install changeset status --since=origin/main
       - name: Changeset checks fail on bad input
         run: bash scripts/check.sh changesets-selftest
+      - name: Commits without a changeset are refused by the check and the pre-push hook
+        if: matrix.head
+        run: node --test test/check-commit-changesets.test.js
       - name: Pull request carries no copy of a commit on main
         # The release rewrites main; a branch cut from the old tip in the seconds before the
         # rewrite still holds the old commit, and a plain rebase puts it back on top of main
@@ -308,6 +311,9 @@ jobs:
       - name: Changesets of the pull request are plain text without markers
         if: github.event_name == 'pull_request' && matrix.head
         run: bash scripts/check.sh changeset-format origin/main "$HEAD_SHA"
+      - name: Every commit of the pull request adds a changeset and holds more than openspec/ or changeset files
+        if: github.event_name == 'pull_request' && matrix.head
+        run: bash scripts/check.sh commit-changesets origin/main "$HEAD_SHA"
       - name: Commits do not change an existing changeset
         # The rewrite replays each commit onto a parent that already lost the
         # changesets of the commits before it; a later edit of one would conflict.
