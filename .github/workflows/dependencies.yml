@@ -65,8 +65,6 @@ jobs:
       - name: Node and npm are the pinned versions
         run: bash scripts/check.sh tools
       - run: npm ci --ignore-scripts
-      - name: yq is the pinned version
-        run: bash scripts/check.sh yq-install
       - name: Record the base and the helpers
         id: base
         run: |
@@ -77,9 +75,8 @@ jobs:
           : > "$RUNNER_TEMP/unfixed.txt"
           : > "$RUNNER_TEMP/failed.txt"
           # Helpers of the steps below. `commit` makes one commit of the files a dependency
-          # update may write, its body wrapped to 100 characters (`body-max-line-length` of
-          # commitlint's conventional config is an error above that, and the Checks run on the
-          # pushed commit); `changeset` writes its standard changeset (a patch release).
+          # update may write, its body wrapped to 100 characters (`scripts/commit-msg.sh` refuses
+          # a longer line); `changeset` writes its standard changeset (a patch release).
           cat > "$RUNNER_TEMP/lib.sh" <<'LIB'
           package=$(node -p 'require("./package.json").name')
           changeset() {
@@ -263,11 +260,10 @@ jobs:
           for c in $(git rev-list --reverse "$BASE..HEAD"); do
             header=$(git log -1 --format=%s "$c")
             git switch --quiet --detach "$c"
-            # The message is what the commit-msg hook of the repository would read (the same rules
-            # as commitlint, which checks the commit on main after the push), tested before the
-            # commit is kept.
+            # The App bypasses the repository rulesets, so the message of each commit it prepared
+            # is tested here, before the commit is kept.
             git log -1 --format=%B "$c" > "$RUNNER_TEMP/commit-msg"
-            if ! sh .githooks/commit-msg "$RUNNER_TEMP/commit-msg"; then
+            if ! sh scripts/commit-msg.sh "$RUNNER_TEMP/commit-msg"; then
               echo "commit message rejected on $header" >> "$RUNNER_TEMP/failed.txt"
               shown=${header//'%'/%25}
               shown=${shown//$'\r'/%0D}
