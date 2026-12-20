@@ -48,8 +48,11 @@ names `"torrent-tv-infra"`. After `version`, the
 checks are: commit headers, branch name, workflows, exact dependency versions,
 image digests, `docker compose config`, `nginx -t` in the pinned nginx image,
 nginx's live executable upgrade, the nginx revision and `slot-change` (a change of both server slots is
-refused; `scripts/check.sh`); a pull request also gets `copies`,
-`changeset-format` and `changesets-selftest` of that script; every commit also gets
+refused; `scripts/check.sh`); a pull request also gets `copies` and `changeset-format` (a pull
+request carries no copy of a commit on `main`, and every changeset it adds is plain text),
+`commit-changesets` (refuses a commit of a pull request that adds no changeset, a commit of only `openspec/` and changeset files, and a merge commit;
+`.githooks/pre-push` runs it before a push, `Checks` runs it on every pull request) and
+`changesets-selftest` (all three and the hook on bad input) of that script; every commit also gets
 `workflow-pins` (every action, image, Node version and npm or docker install in a workflow is an exact
 version), `workflow-tokens` (the dependency job `update` gives no token to package code, and each job
 that pushes holds the App token with the permissions it needs, listed in `WORKFLOW_PUSHES` (the one
