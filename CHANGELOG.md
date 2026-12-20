@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.102
+
+### Patch Changes
+
+- Archive the OpenSpec change missing-proxies-never-fail-deploy.
+
 ## 0.0.101
 
 ### Patch Changes
