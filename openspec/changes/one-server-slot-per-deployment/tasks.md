@@ -21,7 +21,7 @@ are those of the issue body.
 - [ ] 1.3 `main.yml` job `checks`: step `A step changes at most one server slot`
       (`bash scripts/check.sh slot-change "$BASE_SHA" HEAD`) after `A change under nginx/ raises the revision`;
       step `The slot check refuses what it should` (`if: matrix.head`,
-      `node --test test/check-slot-change.test.js`) after the step that runs `test/check-yq-install.test.js`.
+      `node --test test/check-slot-change.test.js`) after the step `A step changes at most one server slot`.
 - [ ] 1.4 `main.yml` job `deploy`: step `The deployment changes at most one server slot`
       (`if: steps.configured.outputs.on == 'true'`) after `Node and npm are the pinned versions` and before
       `Proxies connected before`: `git fetch -q origin +refs/heads/production:refs/remotes/origin/production`,
@@ -77,8 +77,7 @@ Out of scope, with the reason:
 4. A secret changed on the host (no commit shows it; the issue's out of scope), the droplet, doco-cd and
    `production`: nothing here touches them.
 5. AC-8 as a gate: it is the pass/fail command itself (2.2, item 3); `bash scripts/check.sh all` runs the
-   existing workflow checks (`workflow-pins`, `workflow-tokens`, `workflow-refs`) on the new steps, which is
-   their coverage. The one test with the tag AC-8 reads the `all)` branch of `check.sh` (no `slot-change` in it).
+   checks `tools`, `images`, `compose`, `nginx` and `nginx-upgrade`. The one test with the tag AC-8 reads the `all)` branch of `check.sh` (no `slot-change` in it).
 6. Nothing here touches torrent startup: scratch git repositories, a stub HTTP server on `127.0.0.1`, no
    daemon (`DOCKER_HOST=unix:///nonexistent` in every run) and no real torrent.
 
@@ -94,10 +93,9 @@ Out of scope, with the reason:
    and runs `bash scripts/check.sh slot-change ...` there, with a fake `docker` first on `PATH` where the case
    is about a failing docker.
 3. Text (the same file): AC-6, AC-7 and AC-13 read `main.yml`, `check.sh`, README.md and AGENTS.md as text (no
-   YAML library, as `test/check-yq-install.test.js` does).
+   YAML library).
 4. Pass/fail command for the change: `bash scripts/check.sh all` and
-   `node --test test/check-slot-change.test.js` (infra has no `npm test`); `bash scripts/check.sh
-   workflow-selftest` for AC-8.
+   `node --test test/check-slot-change.test.js` (infra has no `npm test`).
 
 ### 2.3 Case coverage
 
@@ -144,8 +142,8 @@ Positive:
     (for `server-a` and `server-b`).
 11. AC-6: in `main.yml`, job `checks` has the step `A step changes at most one server slot` (command
     `bash scripts/check.sh slot-change "$BASE_SHA" HEAD`) after `A change under nginx/ raises the revision`;
-    a step that runs `node --test test/check-slot-change.test.js` with `if: matrix.head` after the step that
-    runs `test/check-yq-install.test.js`; job `deploy` has the step `The deployment changes at most one server
+    a step that runs `node --test test/check-slot-change.test.js` with `if: matrix.head` after the step
+    `A step changes at most one server slot`; job `deploy` has the step `The deployment changes at most one server
     slot` (`if: steps.configured.outputs.on == 'true'`) between `Node and npm are the pinned versions` and
     `Proxies connected before`, whose run block fetches `production` and then runs
     `node scripts/check-slot-change.mjs --serving "refs/remotes/origin/production..$GITHUB_SHA"`; the three
@@ -208,7 +206,7 @@ Not covered, with the reason:
    Of the 76 cases, 75 fail before the code exists and 1 is a guard (AC-8: `check.sh all` does not run
    `slot-change`; it passes now and fails under the mutant that adds it).
    Run time: 21 s against the throw-away implementation (measured), 8 s without the script.
-5. Exit: `bash scripts/check.sh all`, `bash scripts/check.sh workflow-selftest` and
+5. Exit: `bash scripts/check.sh all` and
    `node --test test/check-slot-change.test.js` (task 1.3 puts the last one into job `checks`).
 
 ### 2.5 Test plan for AC-14 (handover verdict with both slots at one version)

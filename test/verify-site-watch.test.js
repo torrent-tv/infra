@@ -16,7 +16,7 @@
  * Nothing leaves the loopback interface and no torrent is involved.
  *
  * The cases of AC-8 and AC-9 read the workflow, the README and the script headers as text
- * (no YAML library, as `test/check-yq-install.test.js` does).
+ * (no YAML library).
  */
 
 import assert from "node:assert/strict";
@@ -691,7 +691,7 @@ test("main.yml runs the site check with the deployment's outcome and skips the p
   assert.ok(condition.includes("steps.deploy.outputs.outcome != 'unchanged'"), condition);
 });
 
-/** The test file `file` is run by exactly one step of job `checks`, and only for the head matrix entry, as the yq-install step is. */
+/** The test file `file` is run by exactly one step of job `checks`, and only for the head matrix entry. */
 function assertRunByOneStepOfChecks(file) {
   const main = sourceOf(".github/workflows/main.yml");
   const command = `node --test ${file}`;
@@ -701,7 +701,7 @@ function assertRunByOneStepOfChecks(file) {
   const run = main.indexOf(command);
   assert.ok(run > jobStart && run < jobEnd, "the step is in job checks");
   const step = main.slice(main.lastIndexOf("- name:", run), run);
-  assert.match(step, /\n\s+if: matrix\.head\n/, "the step runs for the head matrix entry only, as the yq-install step does");
+  assert.match(step, /\n\s+if: matrix\.head\n/, "the step runs for the head matrix entry only");
 }
 
 test("main.yml job checks runs this test file once", () => {

@@ -45,23 +45,13 @@ Merging to `main` runs `.github/workflows/main.yml`. Changesets, versions and
 the release are shared by every repository and are written once, in
 [`../AGENTS.md`](../AGENTS.md) ("Process" rule 10); the changeset front matter
 names `"torrent-tv-infra"`. After `version`, the
-checks are: commit headers, branch name, workflows, exact dependency versions,
-image digests, `docker compose config`, `nginx -t` in the pinned nginx image,
+checks are the product checks: image digests, `docker compose config`, `nginx -t` in the pinned nginx image,
 nginx's live executable upgrade, the nginx revision and `slot-change` (a change of both server slots is
-refused; `scripts/check.sh`); a pull request also gets `copies` and `changeset-format` (a pull
-request carries no copy of a commit on `main`, and every changeset it adds is plain text),
-`commit-changesets` (refuses a commit of a pull request that adds no changeset, a commit of only `openspec/` and changeset files, and a merge commit;
-`.githooks/pre-push` runs it before a push, `Checks` runs it on every pull request) and
-`changesets-selftest` (all three and the hook on bad input) of that script; every commit also gets
-`workflow-pins` (every action, image, Node version and npm or docker install in a workflow is an exact
-version), `workflow-tokens` (the dependency job `update` gives no token to package code, and each job
-that pushes holds the App token with the permissions it needs, listed in `WORKFLOW_PUSHES` (the one
-exception is `deploy`, which moves `production` with the job's own GITHUB_TOKEN; its row fixes the
-job's `permissions`); it reads the
-workflows with the yq that `yq-install` installs at `YQ_VERSION`, its SHA-256 checked against the digest in
-`check.sh`), `commit-msg-bot` (the dependency job runs the commit-msg hook on each commit
-it prepares), `workflow-refs` (the checkouts of the dependency job `update` are at `main`, so a run
-queued behind another starts from the tip of `main`), `workflow-selftest` (all four on bad input);
+refused; `scripts/check.sh`), the node tests of the scripts, including `test/commit-msg.test.js`, and, on a
+pull request, the changeset status. Branch names and commit headers are checked by the GitHub rulesets, not by
+`Checks`; the agents' hook checks atomic commits with changesets, exact npm versions and pinned workflow
+`uses:`. The checks of the workflow tokens and of the workflow refs are dropped. The dependency job `update` of `.github/workflows/dependencies.yml` bypasses the rulesets, so it
+runs `scripts/commit-msg.sh` on each commit it prepares and `scripts/check.sh all` on its tree.
 `publish` tags and releases each version.
 The serial `deploy` job then checks the move with `scripts/check-slot-change.mjs --serving`
 (it also refuses a changed slot that serves, read from `/healthz`), moves `production` to the checked commit (never
