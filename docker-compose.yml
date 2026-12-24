@@ -72,7 +72,7 @@ services:
 
   server-b:
     <<: *server
-    image: ghcr.io/torrent-tv/server:0.69.33@sha256:2e84d35a414c70033586be6e9ebc2756c2649fd705685c027d73ef7da2053230
+    image: ghcr.io/torrent-tv/server:0.69.35@sha256:4d826ca0c2c5e5aefb13e489837b5391b56ef18581610dbff024b613821b4089
     environment:
       <<: *server-environment
       SERVER_SLOT: "b"
