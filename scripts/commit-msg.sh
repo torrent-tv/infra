@@ -1,11 +1,12 @@
 #!/bin/sh
-# Rejects a commit message that the Checks step (the commitlint CLI from npm with
-# commitlint.config.mjs) would reject for its header or line lengths. No commit is
-# exempt: merges, reverts, fixups and workflow commits included.
+# Rejects a commit message by its header and line lengths. No commit is exempt: merges,
+# reverts, fixups and workflow commits included. Run by the step "Test every commit, oldest
+# first" of .github/workflows/dependencies.yml, because the App that prepares those commits
+# bypasses the repository rulesets; test/commit-msg.test.js is the test of its rules.
+# Every copy of this script changes together.
 #   <type>(<scope>)!: <subject> #ttv-<issue>   at most 100 characters; the subject
 #   starts with a lower-case letter (text in `...`, "..." or '...' aside) and does
 #   not end with "."; no body or footer line longer than 100 characters.
-# Enable once per clone: git config core.hooksPath .githooks. Every copy changes together.
 msg=$(sed -e '/^# -\{24\} >8 -\{24\}$/,$d' -e '/^#/d' "$1")
 header=$(printf '%s\n' "$msg" | head -n 1)
 if ! printf '%s\n' "$header" | grep -Eq '^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([^()]+\))?!?: .+ #ttv-[1-9][0-9]*$'; then

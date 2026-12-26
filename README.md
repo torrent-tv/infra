@@ -126,13 +126,14 @@ compose file is applied from there); doco-cd keeps its data in
    at 0.0.0), and `main` is force-pushed with a lease. That push starts the next
    run, which finds nothing to version and goes on. See
    [Versions and releases](#versions-and-releases).
-3. CI checks the commit: commit headers, branch name, workflows, exact
-   dependency versions, every image pinned by digest, `docker compose config`,
+3. CI checks the product: every image pinned by digest, `docker compose config`,
    `nginx -t` in the pinned nginx image, nginx's live executable upgrade, and that
    a change under `nginx/` raised the revision in `nginx/revision.common`, and that
    the change changes at most one server slot (`slot-change`, see
    [Changing the servers' environment](#changing-the-servers-environment))
-   (`scripts/check.sh`). A pull request also has to add a changeset.
+   (`scripts/check.sh`), and the node tests of the scripts. A pull request also has to add a changeset. Branch
+   names and commit headers are not checked by CI; the repository's rulesets check them (see
+   [Rules on `main`](#rules-on-main)).
 4. The serial `deploy` job (one at a time, queued) first checks the move from
    `production` to the commit: it refuses a move that changes both server slots,
    and a move that changes the one slot that serves, which it reads from
@@ -176,7 +177,7 @@ rules, the states of a commit and the blockers:
 
 ### Rules on `main`
 
-Three rulesets cover this repository's branches. The files in `torrent-tv/meta`
+Six rulesets cover this repository's branches. The files in `torrent-tv/meta`
 own the facts below; this section links to them and does not copy them.
 
 1. [`main: no deletion, linear history`](https://github.com/torrent-tv/meta/blob/main/rulesets/main-linear.json):
@@ -191,6 +192,13 @@ own the facts below; this section links to them and does not copy them.
    It still meets the first ruleset.
 3. `production: forward only` (ruleset 24427483, no file in meta): `production`
    cannot be deleted or force-pushed, which the `deploy` job relies on.
+4. The branch name must name a task
+   ([`branch-name.json`](https://github.com/torrent-tv/meta/blob/main/rulesets/branch-name.json)).
+5. The commit header must be `<type>(<scope>)!: <subject> #ttv-<issue>`
+   ([`commit-header.json`](https://github.com/torrent-tv/meta/blob/main/rulesets/commit-header.json)).
+6. A commit line is at most 100 characters
+   ([`commit-line-length.json`](https://github.com/torrent-tv/meta/blob/main/rulesets/commit-line-length.json)).
+   The release App bypasses the rulesets, so `dependencies.yml` runs `scripts/commit-msg.sh` on the commits it prepares.
 
 Design and rollout:
 [`openspec/changes/linear-main-reviewed-prs/`](https://github.com/torrent-tv/meta/tree/main/openspec/changes/linear-main-reviewed-prs)

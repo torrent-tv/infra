@@ -20,7 +20,7 @@
  * No torrent is involved.
  *
  * The cases of AC-6, AC-7 and AC-13 read `main.yml`, `check.sh`, README.md and AGENTS.md as text
- * (no YAML library, as `test/check-yq-install.test.js` does).
+ * (no YAML library).
  */
 
 import assert from "node:assert/strict";
@@ -769,11 +769,11 @@ describe("AC-6: main.yml runs the check", () => {
     assert.ok(runs(RUN_CHECK)(steps[slot]), `the step runs ${RUN_CHECK}`);
   });
 
-  test("job checks runs this test file on the head commit, after the yq install test", () => {
+  test("job checks runs this test file on the head commit, after the slot check step", () => {
     const steps = stepsOf(jobText(main, "checks"));
-    const yq = indexOfStep(steps, runs("node --test test/check-yq-install.test.js"), "that runs the yq install test");
+    const slot = indexOfStep(steps, named("A step changes at most one server slot"), "A step changes at most one server slot");
     const own = indexOfStep(steps, runs(RUN_TEST), `that runs ${RUN_TEST}`);
-    assert.ok(own > yq, "after the yq install test step");
+    assert.ok(own > slot, "after the slot check step");
     assert.match(steps[own], /^ {8}if: matrix\.head\s*$/m, "only for the head commit");
   });
 
