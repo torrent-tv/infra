@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.153
+
+### Patch Changes
+
+- Update dependencies: none directly; 3 package(s) changed in the lock file.
+
 ## 0.0.152
 
 ### Patch Changes
