@@ -29,9 +29,9 @@
 // `watch` asks for the list of proxies again and again, each request as soon as the previous one is
 // answered, for as long as the deployment runs, and on SIGTERM states what a page connecting at those
 // moments found: answers that failed, lists that were empty while proxies had been connected before,
-// and how often each of those proxies was missing. Failed answers fail the deployment except during the
-// one-time nginx bootstrap, when the observed gap stays within the measured allowance. A server that ran
-// alone before the deployment cannot hand over, and then the result is only stated. The result is also
+// and how often each of those proxies was missing. Failed answers fail the deployment unless it
+// recreates nginx and the observed gap stays within the measured allowance. A server that ran alone
+// before the deployment cannot hand over, and then the result is only stated. The result is also
 // only stated when the outcome of deploy.mjs is `stale` or `unchanged`, the cases where doco-cd
 // applied nothing: `unchanged` is doco-cd skipping the deployment, which also covers its poll applying
 // the commit first and a re-run of a deployment that applied before, and for those the watcher still
@@ -285,7 +285,7 @@ async function watch(before) {
     samples.firstAt === null ? null : `problems over ${((samples.lastAt - samples.firstAt) / 1000).toFixed(1)} s`,
     strict ? null : "the server ran alone before the deployment, so this is not a failure",
     strict && idle && problems ? "doco-cd applied nothing, so this is not a failure" : null,
-    strict && nginxBootstrap && problems ? `initial nginx setup allows at most ${NGINX_RECONNECT_MS / 1000} s for the container restart and proxy reconnection` : null,
+    strict && nginxBootstrap && problems ? `recreating nginx allows at most ${NGINX_RECONNECT_MS / 1000} s for its start and the proxies' reconnection` : null,
   ].filter(Boolean).join("; ");
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### What a connecting page found during the deployment\n\n${text}\n`);
   const problemSpan = samples.firstAt === null ? 0 : samples.lastAt - samples.firstAt;

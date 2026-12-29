@@ -244,11 +244,13 @@ job does not fail (`unchanged` includes a skip after an earlier attempt applied,
 which is not checked for proxies). The nginx image digest is applied
 by the one-shot `nginx-upgrade` service: it replaces the executable in the
 running nginx container using nginx's live binary upgrade, while that
-container keeps the port 80 listener. The first deployment installs the
-supervisor by recreating nginx once; it uses the established 1 s stop window.
-The daily digest updater changes the helper's image and leaves the running
-nginx image pinned. The first setup permits at most 20 seconds for the one-time
-container restart. After setup, the deployment watcher fails on HTTP errors
+container keeps the port 80 listener. The daily digest updater changes the
+helper's image and leaves the running nginx image pinned.
+
+A deployment recreates nginx when the `nginx` service in `docker-compose.yml`
+changes, or a file mounted into it outside `conf.d`, such as the supervisor. It
+uses the established 1 s stop window, and the watcher then allows failed answers
+over at most 20 s. In every other deployment it fails on HTTP errors
 (torrent-tv/meta#236).
 
 doco-cd reports a deployment done as soon as the new slot's container runs; the

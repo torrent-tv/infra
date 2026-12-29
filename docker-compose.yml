@@ -85,8 +85,8 @@ services:
     command: []
     ports:
       - "80:80"
-    # The first deployment installs the supervisor by recreating this container.
-    # Keep the established short stop window for that one-time transition.
+    # A deployment recreates this container when this service or the supervisor
+    # changes. Keep the established short stop window for that.
     stop_grace_period: 1s
     # The same as the server's: the journal, a file per source, TTV_LOG_DRIVER.
     logging:
@@ -94,8 +94,11 @@ services:
       options:
         tag: torrent-tv-nginx
     volumes:
-      - ./nginx:/etc/nginx/conf.d:ro
+      # The supervisor comes first: doco-cd looks no further than the first mount
+      # that changed, so with the configuration first a change of both would only
+      # reload nginx and leave the old supervisor running.
       - ./scripts/nginx-supervisor.sh:/scripts/nginx-supervisor.sh:ro
+      - ./nginx:/etc/nginx/conf.d:ro
       - torrent-tv-server-static:/var/www/static/torrent-tv/server:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/_infra/revision >/dev/null"]

@@ -372,7 +372,7 @@ test("watch allows failed answers during the nginx bootstrap while the gap stays
   const { status, output } = await watched({ broken: BAD_GATEWAY, outcome: "outcome=applied\n", env: { NGINX_BOOTSTRAP: "true" } });
   assert.equal(status, 0, output);
   const line = lineStarting(output, "::warning::during the deployment:");
-  assert.ok(line?.includes("initial nginx setup allows at most 20 s"), output);
+  assert.ok(line?.includes("recreating nginx allows at most 20 s"), output);
   assert.match(line, /\b[1-9]\d* failed\b/, line);
 });
 
@@ -760,19 +760,29 @@ test("README, the scripts and main.yml no longer speak of an own stop", () => {
  * evidence, rule and variable are in no script, workflow or README (the module's exports are checked in test/proxy-pool.test.js).
  */
 
-/** What `nginx-upgrade-required.mjs` writes to `GITHUB_OUTPUT` for a repository whose `docker-compose.yml` is `first` at one commit and `second` at the next. */
-function nginxOutput(first, second) {
+/**
+ * What `nginx-upgrade-required.mjs` writes to `GITHUB_OUTPUT` for a repository whose `docker-compose.yml` is `first` at one commit and
+ * `second` at the next. `files` (path to the text of each commit) are committed beside it.
+ */
+function nginxOutput(first, second, files = {}) {
   caseNumber += 1;
   const dir = path.join(root, `repository-${caseNumber}`);
   mkdirSync(dir);
   const env = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], { cwd: dir, env, stdio: "pipe" });
   git("init", "-q", "-b", "main");
-  writeFileSync(path.join(dir, "docker-compose.yml"), first);
-  git("add", "docker-compose.yml");
+  const write = (compose, version) => {
+    writeFileSync(path.join(dir, "docker-compose.yml"), compose);
+    for (const [file, texts] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), texts[version]);
+    }
+    git("add", "-A");
+  };
+  write(first, 0);
   git("commit", "-q", "-m", "first");
-  writeFileSync(path.join(dir, "docker-compose.yml"), second);
-  git("commit", "-q", "-a", "--allow-empty", "-m", "second");
+  write(second, 1);
+  git("commit", "-q", "--allow-empty", "-m", "second");
   const output = path.join(dir, "github-output");
   execFileSync(process.execPath, [path.join(INFRA, "scripts/nginx-upgrade-required.mjs"), "HEAD~1", "HEAD"], { cwd: dir, env: { ...env, GITHUB_OUTPUT: output }, stdio: "pipe" });
   return readFileSync(output, "utf8");
@@ -790,4 +800,54 @@ test("nginx-upgrade-required writes bootstrap=true and nothing else when the ngi
 
 test("nginx-upgrade-required writes bootstrap=false when only the helper image changed", () => {
   assert.equal(nginxOutput(compose("nginx:1", "helper:1"), compose("nginx:1", "helper:2")), "bootstrap=false\n");
+});
+
+/** The `nginx` service with a mounted directory that its label leaves to a reload, a mounted script, and a script of the helper. */
+const MOUNTS = `services:
+  nginx:
+    image: nginx:1
+    volumes:
+      - ./nginx:/etc/nginx/conf.d:ro
+      - ./scripts/nginx-supervisor.sh:/scripts/nginx-supervisor.sh:ro
+      - static:/var/www/static:ro
+    labels:
+      cd.doco.deployment.recreate.ignore: "{bindMounts: [/etc/nginx/conf.d]}"
+      cd.doco.deployment.recreate.ignore.signal: "SIGHUP"
+  nginx-upgrade:
+    image: helper:1
+    volumes:
+      - ./scripts/nginx-upgrade.sh:/scripts/nginx-upgrade.sh:ro
+`;
+
+test("nginx-upgrade-required writes bootstrap=true when only a file mounted into the nginx service changed", () => {
+  assert.equal(nginxOutput(MOUNTS, MOUNTS, { "scripts/nginx-supervisor.sh": ["one\n", "two\n"] }), "bootstrap=true\n");
+});
+
+test("nginx-upgrade-required writes bootstrap=false when the changed file is mounted at a target the label names", () => {
+  assert.equal(nginxOutput(MOUNTS, MOUNTS, { "nginx/default.conf": ["one\n", "two\n"] }), "bootstrap=false\n");
+});
+
+test("nginx-upgrade-required writes bootstrap=false when the changed file is mounted into another service only", () => {
+  assert.equal(nginxOutput(MOUNTS, MOUNTS, { "scripts/nginx-upgrade.sh": ["one\n", "two\n"] }), "bootstrap=false\n");
+});
+
+const SITE = `services:
+  nginx:
+    image: nginx:1
+    volumes:
+      - ./site:/var/www/site:ro
+`;
+
+test("nginx-upgrade-required writes bootstrap=true when a file inside a directory mounted into the nginx service changed", () => {
+  assert.equal(nginxOutput(SITE, SITE, { "site/index.html": ["one\n", "two\n"] }), "bootstrap=true\n");
+});
+
+test("the nginx service of docker-compose.yml mounts each ./ target the label does not name before those it names", () => {
+  const text = readFileSync(path.join(INFRA, "docker-compose.yml"), "utf8");
+  const service = text.slice(text.indexOf("\n  nginx:\n"), text.indexOf("\n  nginx-upgrade:\n"));
+  const named = (service.match(/^ {6}cd\.doco\.deployment\.recreate\.ignore: "\{bindMounts: \[([^\]]*)\]\}"/m)?.[1] ?? "")
+    .split(",").map((target) => target.trim());
+  const flags = [...service.matchAll(/^ {6}- \.\/[^:\n]+:([^:\n]+)/gm)].map((match) => named.includes(match[1]));
+  assert.ok(flags.includes(true) && flags.includes(false), service);
+  assert.deepEqual(flags, [...flags].sort((a, b) => Number(a) - Number(b)), service);
 });

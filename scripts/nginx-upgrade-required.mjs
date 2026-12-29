@@ -2,8 +2,10 @@
 //
 //   node scripts/nginx-upgrade-required.mjs <from> <to>
 //
-// A changed nginx service requires the one-time container bootstrap. Writes
-// `bootstrap` to GITHUB_OUTPUT.
+// A changed nginx service makes doco-cd recreate its container, and so does a
+// changed file mounted into it, unless the label
+// `cd.doco.deployment.recreate.ignore` names its target. The mounts
+// (`- ./source:target`) and the label are read from the service's own text. Writes `bootstrap` to GITHUB_OUTPUT.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -29,6 +31,19 @@ const serviceAt = (commit, name) => {
     .join("\n");
 };
 
-const bootstrap = serviceAt(from, "nginx") !== serviceAt(to, "nginx");
-console.log(bootstrap ? `the nginx service changed from ${from} to ${to}` : "the nginx service is unchanged");
+const changedMounts = (service) => {
+  const label = /cd\.doco\.deployment\.recreate\.ignore:.*?bindMounts:\s*\[([^\]]*)\]/.exec(service);
+  const ignored = new Set(label ? label[1].split(",").map((target) => target.trim()) : []);
+  const changed = git("diff", "--name-only", "--no-renames", "-z", from, to).split("\0").filter(Boolean);
+  return [...service.matchAll(/^\s*- ["']?\.\/([^:"'\n]+):([^:"'\n]+)/gm)]
+    .filter(([, , target]) => !ignored.has(target))
+    .flatMap(([, source]) => changed.filter((file) => file === source || file.startsWith(`${source}/`)));
+};
+
+const service = serviceAt(to, "nginx");
+const serviceChanged = serviceAt(from, "nginx") !== service;
+const mounted = changedMounts(service);
+const bootstrap = serviceChanged || mounted.length > 0;
+console.log(serviceChanged ? `the nginx service changed from ${from} to ${to}` : "the nginx service is unchanged");
+if (mounted.length > 0) console.log(`changed files mounted into nginx that recreate it: ${mounted.join(", ")}`);
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `bootstrap=${bootstrap}\n`);

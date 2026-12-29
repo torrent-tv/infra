@@ -257,6 +257,8 @@ jobs:
         run: bash scripts/check.sh nginx
       - name: nginx updates its executable without losing the listener
         run: bash scripts/check.sh nginx-upgrade
+      - name: nginx starts under its supervisor
+        run: bash scripts/check.sh nginx-start
       - name: A change under nginx/ raises the revision
         run: bash scripts/check.sh revision "$BASE_SHA" HEAD
       - name: A step changes at most one server slot
@@ -293,6 +295,9 @@ jobs:
       - name: The page check reports an empty pool and fails on a failed answer
         if: matrix.head
         run: node --test test/verify-page.test.js
+      - name: The nginx supervisor waits until nginx has written its PID file
+        if: matrix.head
+        run: node --test test/nginx-supervisor.test.js
       - name: Pull request adds a changeset
         if: github.event_name == 'pull_request' && matrix.head
         run: npx --no-install changeset status --since=origin/main
