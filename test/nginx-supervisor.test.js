@@ -1,6 +1,7 @@
 /**
  * @file `scripts/nginx-supervisor.sh` waits until nginx has written its PID file (torrent-tv/meta#588,
- * openspec change `wait-for-nginx-pid-file`).
+ * openspec change `wait-for-nginx-pid-file`), and passes a reload of the configuration on to it (openspec
+ * change `pass-reload-to-nginx`).
  *
  * Each case copies the script to a scratch directory with `/usr/sbin/nginx` and `/var/run/nginx.pid`
  * replaced by paths in it. The stand-in for nginx starts a process of its own in the background, named
@@ -31,6 +32,7 @@ const [dir, plan] = [process.argv[2], JSON.parse(process.argv[3])];
 const pidFile = dir + "/nginx.pid";
 const event = (name) => fs.appendFileSync(dir + "/events", name + "\\n");
 process.title = "nginx";
+process.on("SIGHUP", () => event("HUP"));
 process.on("SIGQUIT", () => {
   event("QUIT");
   fs.rmSync(pidFile, { force: true });
@@ -218,4 +220,33 @@ test("a stop while the wait's sleep runs ends the supervisor with 0 and reaches 
   run.child.kill("SIGTERM");
   assert.deepEqual(await run.ended, { code: 0, signal: null }, run.stderr());
   assert.deepEqual(run.events(), ["up", "written", "QUIT"]);
+});
+
+/** The master got the reload once, after its number was known, the supervisor outlives it, and a stop ends it with 0. */
+async function assertPassesReloadThenStops(run) {
+  while (!run.events().includes("HUP") && run.child.exitCode === null && run.child.signalCode === null) await sleep(20);
+  // Longer than the 1 s between two looks of the supervisor at the master.
+  await sleep(1_500);
+  assert.equal(run.child.signalCode, null, `the supervisor still runs: ${run.stderr()}`);
+  assert.equal(run.child.exitCode, null, `the supervisor still runs: ${run.stderr()}`);
+  assert.deepEqual(run.events(), ["up", "written", "HUP"]);
+  run.child.kill("SIGTERM");
+  assert.deepEqual(await run.ended, { code: 0, signal: null }, run.stderr());
+  assert.deepEqual(run.events(), ["up", "written", "HUP", "QUIT"]);
+}
+
+test("a HUP while the supervisor watches reaches the master once, and the supervisor keeps running", { ...LIMIT }, async (t) => {
+  const run = supervise(t, { writeAfter: 0, writtenOnReturn: true });
+  await run.seen("written");
+  // Longer than the 1 s between two looks of the supervisor at the master: it then watches the master.
+  await sleep(1_500);
+  run.child.kill("SIGHUP");
+  await assertPassesReloadThenStops(run);
+});
+
+test("a HUP during the wait reaches the master once its number is known", { ...LIMIT }, async (t) => {
+  const run = supervise(t, { writeAfter: 1_000 });
+  await run.seen("up");
+  run.child.kill("SIGHUP");
+  await assertPassesReloadThenStops(run);
 });
