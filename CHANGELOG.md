@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.171
+
+### Patch Changes
+
+- A changed configuration of the web server is taken over without a restart again.
+
 ## 0.0.170
 
 ### Patch Changes

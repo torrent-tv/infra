@@ -3,6 +3,7 @@ set -eu
 
 pid_file=/var/run/nginx.pid
 stopping=false
+reload=false
 
 stop_nginx() {
   stopping=true
@@ -15,6 +16,9 @@ stop_nginx() {
 }
 
 trap stop_nginx QUIT TERM INT
+# A changed configuration is announced with HUP to this process. It is only noted
+# here: the loop below passes it on once the master's number is known.
+trap 'reload=true' HUP
 
 # A killed container keeps its files, and the number in them is of a process
 # that is gone: with it the wait for the new number would end at once.
@@ -51,6 +55,11 @@ while [ "$stopping" = false ]; do
   if ! kill -0 "$pid" 2>/dev/null; then
     echo "nginx master $pid is not running" >&2
     exit 1
+  fi
+  if [ "$reload" = true ]; then
+    # Cleared first: a HUP that comes during the kill is passed on next time.
+    reload=false
+    kill -HUP "$pid" 2>/dev/null || true
   fi
   sleep 1 &
   wait "$!" || true
