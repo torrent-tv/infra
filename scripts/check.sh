@@ -3,7 +3,7 @@
 # beyond pulling the pinned images. main.yml runs them one step each, so a run shows
 # which one failed; dependencies.yml runs `all` on every commit it prepares.
 #
-#   bash scripts/check.sh tools | pins | images | compose | nginx | nginx-upgrade
+#   bash scripts/check.sh tools | pins | images | compose | nginx | nginx-upgrade | nginx-start
 #   bash scripts/check.sh revision <base-commit> [<head-commit>]
 #   bash scripts/check.sh slot-change <base-commit> [<head-commit>]
 #   bash scripts/check.sh copies | changeset-format | commit-changesets [<base> [<head>]]   (a pull request; main.yml)
@@ -112,6 +112,13 @@ nginx_upgrade() {
   local image
   image=$(sed -nE '/^  nginx-upgrade:/,/^  [^ ]/s/^    image: (.*)$/\1/p' docker-compose.yml)
   NGINX_UPGRADE_IMAGE=$(docker_hub_mirror "$image") bash scripts/check-nginx-live-upgrade.sh
+}
+
+nginx_start() {
+  # The supervisor with the nginx image that will run it.
+  local image
+  image=$(sed -nE '/^  nginx:/,/^  [^ ]/s/^    image: (.*)$/\1/p' docker-compose.yml)
+  NGINX_IMAGE=$(docker_hub_mirror "$image") node --test test/nginx-supervisor-image.test.js
 }
 
 revision() {
@@ -1423,6 +1430,7 @@ case "${1:-}" in
   compose) compose ;;
   nginx) nginx ;;
   nginx-upgrade) nginx_upgrade ;;
+  nginx-start) nginx_start ;;
   revision) revision "${2:-}" "${3:-HEAD}" ;;
   slot-change) slot_change "${2:-}" "${3:-HEAD}" ;;
   copies) copies "${2:-origin/main}" "${3:-HEAD}" ;;
@@ -1435,6 +1443,6 @@ case "${1:-}" in
   workflow-refs) workflow_refs "${2:-.github/workflows}" ;;
   commit-msg-bot) commit_msg_bot "${2:-.github/workflows/dependencies.yml}" ;;
   workflow-selftest) workflow_selftest ;;
-  all) tools && pins && workflow_pins && workflow_tokens && workflow_refs && commit_msg_bot && images && compose && nginx && nginx_upgrade ;;
-  *) echo "usage: bash scripts/check.sh tools|pins|images|compose|nginx|nginx-upgrade|revision <base> [<head>]|slot-change <base> [<head>]|copies [<base> [<head>]]|changeset-format [<base> [<head>]]|commit-changesets [<base> [<head>]]|changesets-selftest|yq-install|workflow-pins|workflow-tokens|workflow-refs|commit-msg-bot|workflow-selftest|all" >&2; exit 2 ;;
+  all) tools && pins && workflow_pins && workflow_tokens && workflow_refs && commit_msg_bot && images && compose && nginx && nginx_upgrade && nginx_start ;;
+  *) echo "usage: bash scripts/check.sh tools|pins|images|compose|nginx|nginx-upgrade|nginx-start|revision <base> [<head>]|slot-change <base> [<head>]|copies [<base> [<head>]]|changeset-format [<base> [<head>]]|commit-changesets [<base> [<head>]]|changesets-selftest|yq-install|workflow-pins|workflow-tokens|workflow-refs|commit-msg-bot|workflow-selftest|all" >&2; exit 2 ;;
 esac

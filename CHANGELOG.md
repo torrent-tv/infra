@@ -1,5 +1,11 @@
 # torrent-tv-infra
 
+## 0.0.170
+
+### Patch Changes
+
+- The web server's container no longer stops at its start when the machine is busy.
+
 ## 0.0.169
 
 ### Patch Changes

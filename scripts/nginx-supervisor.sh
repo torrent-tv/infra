@@ -16,12 +16,28 @@ stop_nginx() {
 
 trap stop_nginx QUIT TERM INT
 
+# A killed container keeps its files, and the number in them is of a process
+# that is gone: with it the wait for the new number would end at once.
+rm -f "$pid_file" "$pid_file.oldbin"
+
 # nginx runs as a child so this shell remains PID 1 when nginx replaces its
 # master. It also reaps the old master after nginx's live upgrade completes.
 /usr/sbin/nginx -g 'daemon on; worker_shutdown_timeout 30s;'
 
+# That command returns as soon as it has forked: the master writes its PID file
+# later. No event tells a shell of the file, so ask while an nginx process runs.
+while [ ! -s "$pid_file" ] && pidof nginx >/dev/null; do
+  sleep 0.1 &
+  wait "$!" || true
+done
+# A stop asked for before the number was known has reached nobody.
+if [ "$stopping" = true ]; then
+  stop_nginx
+fi
+
 while [ "$stopping" = false ]; do
-  if [ ! -r "$pid_file" ]; then
+  # A new master creates the file before it writes its number into it.
+  if [ ! -s "$pid_file" ]; then
     # USR2 renames the old PID file before writing the replacement.
     if [ -r "$pid_file.oldbin" ]; then
       sleep 1 &
