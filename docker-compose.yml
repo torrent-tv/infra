@@ -64,7 +64,7 @@ x-server-environment: &server-environment
 services:
   server-a:
     <<: *server
-    image: ghcr.io/torrent-tv/server:0.72.8@sha256:a010c7c29bf5737801e219240455c85ea215b5efa1aac9d8b793843acce80846
+    image: ghcr.io/torrent-tv/server:0.73.1@sha256:486416bdb69c2ac313145255776389cf445a677f15cea62f9118f4fe4bd5abc7
     environment:
       <<: *server-environment
       SERVER_SLOT: "a"
